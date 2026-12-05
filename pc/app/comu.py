@@ -526,8 +526,8 @@ def neteja_titols_temes(temes, artista='', titol='', numeros=True):
     repeteix a la majoria de temes (60 %, i com a mínim 2), i el prefix només es treu si és l'artista o el títol del
     disc: un recopilatori amb un artista diferent a cada tema («Brad Vs. Satchel») i el tema que es diu com el grup
     («Bad Company» de Bad Company) es queden igual. Torna la llista amb el mateix ordre i llargada."""
-    ts = [str(t or '') for t in temes or []]
-    ts = [sep_guions_baixos(t) if t.strip() else t for t in ts]
+    orig = [str(t or '') for t in temes or []]
+    ts = [sep_guions_baixos(t) if t.strip() else t for t in orig]
     plens = [i for i, t in enumerate(ts) if t.strip()]
     n = len(plens)
     if n < 2:
@@ -559,6 +559,9 @@ def neteja_titols_temes(temes, artista='', titol='', numeros=True):
     if baixos:
         out = [' '.join(w[:1].upper() + w[1:] for w in t.split(' ')) if t.strip() else t for t in out]
     out = [o if o.strip() else t for o, t in zip(out, ts)]       # mai deixar un tema sense nom
+    # els guions baixos només es llegeixen com a guions si això ha servit per netejar el tema: si no, es queda el nom
+    # tal com era (perquè la relectura dels arxius el pugui arreglar amb el número de pista)
+    out = [o_ if o == s_ else o for o, s_, o_ in zip(out, ts, orig)]
     return out
 
 

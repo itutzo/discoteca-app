@@ -1232,7 +1232,17 @@ def escriu_informe_format(informe, arrel, mtimes, discs):
     amb_fitxa = {d.get('carpeta') for d in discs}
     ig = set(llegeix('ignorats.json', {}).get('carpetes', []))
     sense = sorted(c for c in mtimes if c not in amb_fitxa and c not in ig and not c.startswith('.'))
-    linies = list(informe) + [f'Carpeta sense fitxa: «{c}»' for c in sense]
+    # avís general (05/12/2026): discos nous del NAS que el programa no ha sabut reconèixer o llegir, perquè es vegin
+    # al registre abans que l'Ignasi els hagi de trobar (cas «Sponge_Recuerda Tu Muerte_01_Beef Relief»)
+    no_rec = sorted(d['carpeta'] for d in discs if d.get('carpeta') in mtimes and str(d.get('id', '')).startswith('nas')
+                    and d.get('estat') == 'pendent' and not d.get('fonts'))
+    sense_num = sorted(d['carpeta'] for d in discs if d.get('carpeta') in mtimes and 'temes' in (d.get('auto') or [])
+                       and d.get('temes') and sum(1 for t in d['temes'] if not str(t[0]).strip()) * 2 > len(d['temes']))
+    linies = list(informe) + [f'Carpeta sense fitxa: «{c}»' for c in sense] + \
+        [f'Disc nou no reconegut: «{c}»' for c in no_rec] + [f'Temes sense número de pista: «{c}»' for c in sense_num]
+    if no_rec or sense_num:
+        log(f'AVÍS: {len(no_rec)} discos nous no reconeguts i {len(sense_num)} carpetes amb els temes sense número de '
+            f"pista: {'; '.join((no_rec + sense_num)[:15])}" + (' …' if len(no_rec) + len(sense_num) > 15 else ''))
     try:
         with open(os.path.join(comu.DADES, 'format_nas_informe.txt'), 'w', encoding='utf-8') as f:
             f.write(f'Guardià del format del NAS · {datetime.datetime.now():%Y-%m-%d %H:%M}\n')

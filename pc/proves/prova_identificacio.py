@@ -115,6 +115,9 @@ CASOS = [
     # l'artista amb notes entre parèntesis ha de quedar net (14/11/2026)
     ('Grease Helmet (FIN,pre-Ajattara,Amorphis,Amoral) [glam,hard-rock] - 2012 - Grease Helmet',
      'Grease Helmet (FIN,pre-Ajattara,Amorphis,Amoral) [glam,hard-rock] - 2012 - Grease Helmet', 'Grease Helmet', 'Grease Helmet'),
+    # 05/12/2026: codi de MusicBrainz al nom de la carpeta i arxius «Sponge_Recuerda Tu Muerte_01_Beef Relief»
+    ('Recuerda Tu Muerte (df9ee6b2-c437-445a-8302-c8d2faf1fe45)', 'Recuerda Tu Muerte (df9ee6b2-c437-445a-8302-c8d2faf1fe45)',
+     'Sponge', 'Recuerda Tu Muerte'),
 ]
 
 
