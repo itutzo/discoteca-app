@@ -105,7 +105,8 @@ def sim(a, b):
 
 
 # ------------------------------------------------------------------ títols mal escrits
-CARPETA = re.compile(r'^(.+?)\s*[-–—]\s*(\d{4})\s*[-–—]\s*(.+)$')
+# l'any només pot ser un any de debò (19xx o 20xx): «df9ee6b2-c437-445a-8302-c8d2...» no és «Artista - Any - Títol»
+CARPETA = re.compile(r'^(.+?)\s*[-–—]\s*((?:19|20)\d{2})\s*[-–—]\s*(.+)$')
 
 
 def nom_carpeta(t):
@@ -380,7 +381,10 @@ def parteix_carpeta(nom, net=True):
     guió, l'artista i el títol són tota la carpeta (es trobarà l'artista pels arxius o per Discogs).
     Amb net=True (norma del 13/11/2026) es treu el soroll de l'artista i del títol: anys entre claudàtors o parèntesis,
     «FLAC», «320», guions baixos, «Magpie Salute, The 2017» -> «The Magpie Salute» (any 2017). Una carpeta que comença
-    amb l'any («2009 - Cycle Of Pain») es queda com abans: l'any fa d'artista fins que es troba el de veritat."""
+    amb l'any («2009 - Cycle Of Pain») es queda com abans: l'any fa d'artista fins que es troba el de veritat.
+    Amb net=True també es treuen els identificadors enganxats (UUID de MusicBrainz, enllaços; 05/12/2026)."""
+    if net:
+        nom = comu.sense_ids(nom)
     m = CARPETA.match(nom) or re.match(r'^(.+?)\s*[-–—]\s*()(.+)$', nom)
     art, any_, tit = (m.group(1).strip(), m.group(2), m.group(3).strip()) if m else (nom, '', nom)
     # «Dag Nasty - Dag With Shawn (2010)»: l'any va a la fitxa i el títol queda net
@@ -405,7 +409,7 @@ def parteix_carpeta(nom, net=True):
 
 # versió de la manera d'identificar els discos: si es canvia, tots els pendents es tornen a buscar a la passada següent
 # (sense esperar els 30 dies entre intents). 14/11/2026: país al final, parèntesis al final, artista i títol girats.
-IDENT_VERSIO = '2026-11-14'
+IDENT_VERSIO = '2026-12-05'          # 05/12/2026: identificadors (UUID) al nom de la carpeta
 
 # notes entre parèntesis o claudàtors amb comes al nom de l'artista d'una carpeta baixada: no són del nom del grup
 # («Grease Helmet (FIN,pre-Ajattara,Amorphis,Amoral) [glam,hard-rock]» és «Grease Helmet», 14/11/2026)
@@ -465,6 +469,13 @@ def repara_pendents():
             nom = artistes.get(str(d.get('artista')), '')
             a0, _, t0 = parteix_carpeta(d['carpeta'], net=False)
             a1, any1, t1 = parteix_carpeta(d['carpeta'])
+            # fitxes fetes abans del 05/12/2026 amb qualsevol número de 4 xifres com a any («…445a - 8302 - c8d2…»)
+            mv = re.match(r'^(.+?)\s*[-–—]\s*(\d{4})\s*[-–—]\s*(.+)$', d['carpeta'])
+            if mv and not CARPETA.match(d['carpeta']):
+                if N(nom) == N(mv.group(1).strip()):
+                    a0 = nom
+                if NT(d.get('titol')) == NT(mv.group(3).strip()):
+                    t0 = d.get('titol')
             if 'titol' in (d.get('auto') or []) and not d.get('art_id3') and N(nom) == N(a0) and N(a1) != N(nom) \
                     and not re.match(r'^\d{4}$', a1):
                 log(f"  Artista de la carpeta netejat: «{nom}» ara és «{a1}»")
@@ -474,6 +485,10 @@ def repara_pendents():
             if 'titol' in (d.get('auto') or []) and NT(d.get('titol')) == NT(t0) and t1 != d.get('titol') and NT(t1):
                 log(f"  Títol de la carpeta netejat: «{d.get('titol')}» ara és «{t1}»")
                 d['titol'] = t1
+                canvi = True
+            if d.get('any') and 'any' in (d.get('auto') or []) and not comu.any_valid(d['any']):
+                log(f"  Any impossible tret de la fitxa: «{d['any']}» ({d['carpeta']})")
+                d.pop('any', None)
                 canvi = True
             if any1 and not d.get('any'):
                 d['any'] = any1
@@ -1863,6 +1878,15 @@ def completa(d, artistes, estils_meus):
                 d['cv'] = int(time.time())
                 auto.add('caratula'); canvis.append('caratula')
                 break
+    # si cap font no en té (Discogs sense imatges, Cover Art Archive buit), la portada d'Apple Music (05/12/2026)
+    if not d.get('caratula') and (fonts_d or d.get('fonts')) and nom_art and titol \
+            and not cancons_soltes(nom_art, titol):
+        try:
+            if caratula_apple(d, nom_art, titol):
+                auto.add('caratula'); canvis.append('caratula')
+                fonts_d.setdefault('Apple Music', d['fonts'].get('Apple Music'))
+        except Exception as e:
+            log(f'  Caràtula d\'Apple Music: error {e!r}')
 
     # 6. Recomanacions de l'artista (com a màxim un cop cada 6 mesos)
     try:
@@ -3352,6 +3376,65 @@ def marca_falten(d, temes_dg):
     return falten
 
 
+def caratula_apple(d, nom_art, titol):
+    """La portada del disc a Apple Music (iTunes Search API, el mateix artista i un títol molt semblant), quan cap
+    altra font no en té. Desa la data de l'intent (`cv_ap`) per no repetir-lo cada dia. Torna True si l'ha posada."""
+    import so
+    d['cv_ap'] = AVUI
+    alb, _ = so.busca_album(nom_art, titol)
+    url = (alb or {}).get('artworkUrl100') or ''
+    if not url:
+        return False
+    b = fonts.descarrega(re.sub(r'/\d+x\d+(bb)?\.(jpg|png)$', r'/600x600bb.jpg', url))
+    if not (b and b[:3] == b'\xff\xd8\xff'):
+        return False
+    with open(os.path.join(comu.CARATULES, f"{d['id']}.jpg"), 'wb') as f:
+        f.write(b)
+    d['caratula'] = True
+    d['cv'] = int(time.time())
+    fonts_ap = dict(d.get('fonts') or {})
+    fonts_ap.setdefault('Apple Music', alb.get('collectionViewUrl', '').split('?')[0])
+    d['fonts'] = fonts_ap
+    return True
+
+
+def revisa_caratules(n=100):
+    """Cada nit, una tanda de discos ja trobats (amb fonts) que encara no tenen caràtula: es busca a Apple Music.
+    Cada disc es torna a provar al cap de 90 dies (`cv_ap`). Torna quantes n'ha posat."""
+    with comu.BLOC:
+        discs = llegeix('discs.json', [])
+        artistes = llegeix('artistes.json', {})
+    limit = (datetime.date.today() - datetime.timedelta(days=90)).isoformat()
+    cua = [d for d in discs if not d.get('caratula') and d.get('fonts') and d.get('titol')
+           and (d.get('cv_ap') or '') < limit
+           and not cancons_soltes(artistes.get(str(d.get('artista')), ''), d.get('titol', ''))][:n]
+    if not cua:
+        return 0
+    fets = {}
+    for d in cua:
+        x = {'id': d['id'], 'fonts': d.get('fonts')}
+        try:
+            ok = caratula_apple(x, artistes.get(str(d.get('artista')), ''), d.get('titol', ''))
+        except Exception as e:
+            log(f'  Caràtules: error {e!r}')
+            break
+        fets[d['id']] = (x, ok)
+    with comu.BLOC:
+        discs = llegeix('discs.json', [])
+        posades = 0
+        for d in discs:
+            if d['id'] in fets:
+                x, ok = fets[d['id']]
+                d['cv_ap'] = x['cv_ap']
+                if ok and not d.get('caratula'):
+                    d['caratula'], d['cv'], d['fonts'] = True, x['cv'], x['fonts']
+                    d['auto'] = sorted(set(d.get('auto', [])) | {'caratula'})
+                    posades += 1
+        desa('discs.json', discs)
+    log(f'Caràtules: {len(fets)} discos sense caràtula mirats a Apple Music, {posades} posades')
+    return posades
+
+
 def revisa_falten(n=150):
     """Cada nit, una tanda de discos amb carpeta i disc de Discogs que encara no s'han comparat: si els falten cançons,
     la fitxa ho avisa (`marca_falten()`). Fa servir la memòria de consultes de Discogs."""
@@ -4032,6 +4115,10 @@ def main():
                 revisa_falten(int(CFG.get('falten_per_nit', 150) or 150))
             except Exception as e:
                 log(f'Temes que falten: error {e!r}')
+            try:
+                revisa_caratules(int(CFG.get('caratules_per_nit', 100) or 100))
+            except Exception as e:
+                log(f'Caràtules: error {e!r}')
             try:
                 revisa_titols(int(CFG.get('titols_per_nit', 100) or 100))
             except Exception as e:

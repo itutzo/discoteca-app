@@ -308,6 +308,27 @@ NUMS = {'one': '1', 'two': '2', 'three': '3', 'four': '4', 'five': '5', 'six': '
 SOROLL = r'remaster|reissue|re-issue|deluxe|edition|expanded|anniversary|bonus|explicit|kbps|\b320\b|\b256\b|\b192\b|flac|mp3|web|rip|vinyl|lossless'
 
 
+# identificadors que porten alguns noms de carpeta baixats o copiats d'un enllaç (MusicBrainz, Discogs):
+# «Recuerda Tu Muerte (df9ee6b2-c437-445a-8302-c8d2faf1fe45)». No són del nom del disc ni del grup, i els seus
+# guions i xifres es llegien com «Artista - Any - Títol» (any «8302»). Norma general del 05/12/2026.
+_ID_SOROLL = re.compile(r'\s*[\(\[]?\s*(?:https?://\S+|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b)\s*[\)\]]?', re.I)
+
+
+def sense_ids(s):
+    """Treu els identificadors (UUID de MusicBrainz, enllaços) d'un nom de carpeta o de disc."""
+    s = str(s or '')
+    t = re.sub(r'\s+', ' ', _ID_SOROLL.sub(' ', s)).strip(' -–—.')
+    return t or s
+
+
+def any_valid(a):
+    """Un any de disc versemblant (1900 fins a l'any vinent)."""
+    try:
+        return 1900 <= int(str(a).strip()[:4]) <= time.localtime().tm_year + 1
+    except (TypeError, ValueError):
+        return False
+
+
 def titol_net(t):
     """«Dag With Shawn (2010)» -> («Dag With Shawn», «2010»); «Can I Say (Reissue)» -> («Can I Say», '').
     Treu l'any entre parèntesis o claudàtors del final i les notes d'edició o de format."""
