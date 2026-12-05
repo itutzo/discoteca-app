@@ -438,6 +438,25 @@ _PREFIXOS = (('claudators', re.compile(r'^\[([^\]]+)\]\s*(\S.*)$')),
              ('guio_junt', re.compile(r'^([^-–—]+?)\s*[-–—]\s*(\S.*)$')))
 
 
+def sep_guions_baixos(nom):
+    """Noms d'arxiu amb guions baixos com a separadors («Sponge_Recuerda Tu Muerte_01_Beef Relief», 05/12/2026):
+    es llegeixen com «Sponge - Recuerda Tu Muerte - 01 - Beef Relief». Només si no porten guions de separació i un
+    dels camps és el número de pista («01», «7», «012»; no «182» de Blink_182) amb alguna cosa després; la resta del nom es queda igual (els noms
+    amb guions baixos entre paraules sense número, «the_magpie_salute-sooner_or_later», no es toquen)."""
+    s = str(nom or '')
+    if '_' not in s or re.search(r'\s[-–—]\s', s):
+        return s
+    parts = s.split('_')
+    i = next((k for k, x in enumerate(parts) if re.fullmatch(r'\s*(?:\d{1,2}|0\d{2})\s*', x)), None)
+    if i is None or i == len(parts) - 1:
+        return s
+    cap = [x.strip() for x in parts[:i + 1]]
+    cua = re.sub(r'\s+', ' ', ' '.join(x.strip() for x in parts[i + 1:])).strip()
+    if not cua or any(not x for x in cap):
+        return s
+    return ' - '.join(cap + [cua])
+
+
 def temes_nets(temes, titol=''):
     """Els títols dels temes trets dels noms dels arxius, nets per buscar-los i comparar-los: sense el número de pista
     que no s'havia pogut separar («(01) ...», «01-01 ...», «1-07 - ...»), sense guions baixos i sense el nom del grup
@@ -445,7 +464,7 @@ def temes_nets(temes, titol=''):
     «the_magpie_salute-sooner_or_later»). Només es treu el que es repeteix a la majoria de temes (60 %), perquè un
     tema que comença amb un número («99 Problems») o amb un guió es quedi igual.
     Torna (temes, artista): l'artista és el nom repetit davant dels temes, si n'hi ha i no és el títol del disc."""
-    ts = [re.sub(r'\s+', ' ', str(t or '').replace('_', ' ')).strip() for t in temes or []]
+    ts = [re.sub(r'\s+', ' ', sep_guions_baixos(t).replace('_', ' ')).strip() for t in temes or []]
     ts = [t for t in ts if t]
     n = len(ts)
     if n == 0:
@@ -473,6 +492,9 @@ def temes_nets(temes, titol=''):
         ts = [rx.match(t).group(2).strip() if rx.match(t) and N(rx.match(t).group(1)) == k else t for t in ts]
         if not artista and k != N(titol) and not re.match(r'^\d+$', k):
             artista = nom
+    # el número de pista que quedava darrere del grup i el disc («Sponge - Recuerda Tu Muerte - 01 - Beef Relief»)
+    if sum(1 for t in ts if _NUM_INICI.match(t)) >= minim:
+        ts = [_NUM_INICI.sub('', t, count=1) if _NUM_INICI.match(t) else t for t in ts]
     return ts, artista
 
 
@@ -505,6 +527,7 @@ def neteja_titols_temes(temes, artista='', titol='', numeros=True):
     disc: un recopilatori amb un artista diferent a cada tema («Brad Vs. Satchel») i el tema que es diu com el grup
     («Bad Company» de Bad Company) es queden igual. Torna la llista amb el mateix ordre i llargada."""
     ts = [str(t or '') for t in temes or []]
+    ts = [sep_guions_baixos(t) if t.strip() else t for t in ts]
     plens = [i for i, t in enumerate(ts) if t.strip()]
     n = len(plens)
     if n < 2:
@@ -529,6 +552,8 @@ def neteja_titols_temes(temes, artista='', titol='', numeros=True):
                 break
         if not fet:
             break
+    if numeros and sum(1 for i in plens if _NUM_INICI.match(out[i].strip())) >= minim:
+        out = [_NUM_INICI.sub('', t.strip(), count=1) if t.strip() and _NUM_INICI.match(t.strip()) else t for t in out]
     if sum(1 for i in plens if _HASH_FINAL.search(out[i])) >= minim:
         out = [_HASH_FINAL.sub('', t) if t.strip() else t for t in out]
     if baixos:

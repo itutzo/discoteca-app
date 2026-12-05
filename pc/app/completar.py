@@ -409,7 +409,7 @@ def parteix_carpeta(nom, net=True):
 
 # versió de la manera d'identificar els discos: si es canvia, tots els pendents es tornen a buscar a la passada següent
 # (sense esperar els 30 dies entre intents). 14/11/2026: país al final, parèntesis al final, artista i títol girats.
-IDENT_VERSIO = '2026-12-05'          # 05/12/2026: identificadors (UUID) al nom de la carpeta
+IDENT_VERSIO = '2026-12-05b'          # 05/12/2026: identificadors (UUID) al nom de la carpeta
 
 # notes entre parèntesis o claudàtors amb comes al nom de l'artista d'una carpeta baixada: no són del nom del grup
 # («Grease Helmet (FIN,pre-Ajattara,Amorphis,Amoral) [glam,hard-rock]» és «Grease Helmet», 14/11/2026)
@@ -449,7 +449,7 @@ def neteja_artistes_notes():
     return fets
 
 
-def repara_pendents():
+def repara_pendents(id_=None):
     """Discos nous del NAS encara pendents i sense cap font, amb l'artista o el títol tal com venien de la carpeta amb
     soroll («[1978] Rose Tattoo», «High Water I 320»): passen a l'artista, l'any i el títol nets i es tornen a buscar.
     El primer cop (migració del 13/11/2026) tots els pendents sense fonts es tornen a provar de seguida, també per
@@ -464,6 +464,8 @@ def repara_pendents():
         for d in discs:
             if d.get('estat') != 'pendent' or d.get('fonts') or not d.get('carpeta') \
                     or not str(d.get('id', '')).startswith('nas'):
+                continue
+            if id_ is not None and str(d.get('id')) != str(id_):
                 continue
             canvi = False
             nom = artistes.get(str(d.get('artista')), '')
@@ -501,7 +503,7 @@ def repara_pendents():
                 canvis += 1
         if canvis:
             desa('discs.json', discs)
-        if primer:
+        if primer and id_ is None:
             fetes['identificacio_robusta'] = fetes.get('identificacio_robusta') or AVUI
             fetes['ident_versio'] = IDENT_VERSIO
             desa('migracions.json', fetes)
@@ -785,7 +787,8 @@ def artista_de_noms(ruta, carpeta, titol):
     """L'artista que porten els noms dels arxius de música («NoiseWorks - 01 - Simple Man.mp3» o «Noiseworks - Touch -
     01 - Simple Man.mp3»), sense obrir-los: només si és el mateix a la majoria d'arxius i no és el títol del disc ni
     el nom de la carpeta. Torna el nom o ''."""
-    noms = [os.path.splitext(f)[0] for _, _, fs in os.walk(ruta) for f in fs if os.path.splitext(f)[1].lower() in EXT]
+    noms = [comu.sep_guions_baixos(os.path.splitext(f)[0]) for _, _, fs in os.walk(ruta) for f in fs
+            if os.path.splitext(f)[1].lower() in EXT]
     if len(noms) < 2:
         return ''
     comptes = {}
@@ -2819,6 +2822,7 @@ PISTA = (re.compile(r'.*\s[-–—]\s*(\d{1,3})\s*(?:[-–—]|\.(?!\d))\s*(\S.*
 
 
 def num_titol(nom):
+    nom = comu.sep_guions_baixos(nom)     # «Sponge_Recuerda Tu Muerte_01_Beef Relief» (05/12/2026)
     for r in PISTA:
         m = r.match(nom)
         if m:
@@ -3828,8 +3832,11 @@ def llegeix_nas():
     relleguts = []
     for d in discs:
         c = d.get('carpeta')
+        # també els que es van llegir sense separar els guions baixos («Sponge_Recuerda Tu Muerte_01_Beef Relief»)
+        baixos = any(len(t) > 1 and not str(t[0]).strip() and comu.sep_guions_baixos(t[1]) != t[1]
+                     for t in d.get('temes', []))
         if c in mtimes and 'temes' in d.get('auto', []) and d.get('nas_t') == firma_temes(d.get('temes', [])) \
-                and d.get('nas_m') != mtimes[c]:
+                and (d.get('nas_m') != mtimes[c] or baixos):
             try:
                 if relleeix_temes(d, os.path.join(arrel, c), mtimes[c]):
                     relleguts.append(f"{artistes.get(str(d['artista']), '')} - {d.get('titol', '')}")
@@ -4144,6 +4151,11 @@ def main():
         except Exception as e:
             log(f'AllMusic: error {e!r}')
         fets = 0
+        if a.mode == 'disc' and a.id:
+            try:
+                repara_pendents(a.id)       # «Completa aquest disc» també neteja el nom (05/12/2026)
+            except Exception as e:
+                log(f'Pendents: error netejant noms {e!r}')
         if a.mode in ('nit', 'tot', 'pendents'):
             try:
                 repara_pendents()
