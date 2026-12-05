@@ -1236,8 +1236,10 @@ def escriu_informe_format(informe, arrel, mtimes, discs):
     # al registre abans que l'Ignasi els hagi de trobar (cas «Sponge_Recuerda Tu Muerte_01_Beef Relief»)
     no_rec = sorted(d['carpeta'] for d in discs if d.get('carpeta') in mtimes and str(d.get('id', '')).startswith('nas')
                     and d.get('estat') == 'pendent' and not d.get('fonts'))
+    no_rec = [c for c in no_rec if N(c) not in VARIOS]           # «Varios»: cançons soltes, no és cap disc
     sense_num = sorted(d['carpeta'] for d in discs if d.get('carpeta') in mtimes and 'temes' in (d.get('auto') or [])
-                       and d.get('temes') and sum(1 for t in d['temes'] if not str(t[0]).strip()) * 2 > len(d['temes']))
+                       and d.get('temes') and sum(1 for t in d['temes'] if not str(t[0]).strip()) * 2 > len(d['temes'])
+                       and N(d['carpeta']) not in VARIOS and d['carpeta'] not in no_rec)
     linies = list(informe) + [f'Carpeta sense fitxa: «{c}»' for c in sense] + \
         [f'Disc nou no reconegut: «{c}»' for c in no_rec] + [f'Temes sense número de pista: «{c}»' for c in sense_num]
     if no_rec or sense_num:
@@ -2828,6 +2830,7 @@ EXT = {'.mp3': 'mp3', '.flac': 'flac', '.m4a': 'aac', '.wma': 'wma', '.wav': 'wa
 # número de pista dins del nom de l'arxiu: «Artista - Disc - 03 - Títol», «03. Títol», «12 Títol»
 PISTA = (re.compile(r'.*\s[-–—]\s*(\d{1,3})\s*(?:[-–—]|\.(?!\d))\s*(\S.*)$'),
          re.compile(r'^(\d{1,3})\s*(?:[-–—]|\.(?!\d))\s*(\S.*)$'),
+         re.compile(r'^[\(\[](\d{1,3})[\)\]]\s*(?:[-–—.]\s*)?(\S.*)$'),      # «(01) [California Breed] The Way»
          re.compile(r'^(?:.*\s[-–—]\s*)?(\d{1,3})\s+(\S.*)$'))
 
 
@@ -3842,9 +3845,9 @@ def llegeix_nas():
     relleguts = []
     for d in discs:
         c = d.get('carpeta')
-        # també els que es van llegir sense separar els guions baixos («Sponge_Recuerda Tu Muerte_01_Beef Relief»)
-        baixos = any(len(t) > 1 and not str(t[0]).strip() and comu.sep_guions_baixos(t[1]) != t[1]
-                     for t in d.get('temes', []))
+        # també els que es van llegir sense número de pista i ara se'n sap llegir («Sponge_Recuerda Tu Muerte_01_Beef
+        # Relief», «(01) [California Breed] The Way»): una manera nova de llegir els noms val per a les fitxes velles
+        baixos = any(len(t) > 1 and not str(t[0]).strip() and num_titol(str(t[1]))[0] for t in d.get('temes', []))
         if c in mtimes and 'temes' in d.get('auto', []) and d.get('nas_t') == firma_temes(d.get('temes', [])) \
                 and (d.get('nas_m') != mtimes[c] or baixos):
             try:
