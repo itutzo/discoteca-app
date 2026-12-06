@@ -208,7 +208,7 @@ fieldset.sups input{width:auto}
         <button class="chip" type="button" data-sup="pend" aria-pressed="false">Pendents</button>
         <button class="chip" type="button" data-sup="inc" aria-pressed="false" title="Discos amb algun camp buit">Incomplets</button>
         <button class="chip" type="button" data-sup="anydif" aria-pressed="false" title="Discos on l'any de la fitxa no és el de l'original">Any diferent</button>
-        <button class="chip recbtn" type="button" id="recsBtn">★ Per a tu</button>
+        <button class="chip recbtn" type="button" id="recsBtn" title="Recomanacions generals segons el teu perfil">★ Recomanacions</button>
       </div>
       <select id="fEstil" aria-label="Estil"><option value="">Tots els estils</option></select>
       <select id="fNota" aria-label="Classificació mínima">
@@ -910,6 +910,9 @@ function calculaIDF(LF){
   IDF = new Map([...df].map(([t,n]) => [t, Math.log((N + 1) / (n + 1))]));
 }
 const cosinus = (a, b, nb) => { let s = 0, na = 0; a.forEach((x,k) => { na += x*x; const y = b.get(k); if(y) s += x*y; }); return na && nb ? s/Math.sqrt(na)/nb : 0; };
+const FAMOS = 1000000;   // oients a Last.fm: a partir d'aquí és un grup molt conegut (KISS, AC/DC, Radiohead…)
+// recopilatoris i discos de sèrie: no són discos per descobrir un grup
+const RECOPILATORI = /\b(the )?best of\b|greatest hits|\bhits\b|grandes [eé]xitos|anthology|antolog|\bcollection\b|\bessential|\bvol(ume)?\.?\s*\d+|\bsampler\b|\bcompilation\b/i;
 const factorFama = n => n == null ? 1 : n < 30000 ? 0.9 : n < 150000 ? 1.1 : 1 / (1 + 0.9*Math.log10(n/150000));
 async function identitat(){
   const LF = await dadesLF();
@@ -985,26 +988,31 @@ async function calculaRecs(){
     c.punts = Math.pow(fit, 3) * (1 + Math.log(1 + c.ev)) * (1 + 0.25*(c.per.size - 1)) * factorFama(c.oients) * epoca;
     return c;
   };
-  const ordena = M => [...M.entries()].map(([k,c]) => puntua({...c, k})).filter(c => c.encaix == null || c.encaix >= 55).sort((a,b) => b.punts - a.punts);
-  const A = ordena(cand).slice(0, 25);
+  // fiable: només el que proposen almenys 2 fonts diferents (Last.fm, Apple Music, Discogs…) o 3 artistes teus
+  const ordena = M => [...M.entries()].map(([k,c]) => puntua({...c, k})).filter(c => (c.encaix == null || c.encaix >= 55) && (c.fonts.size >= 2 || c.per.size >= 3)).sort((a,b) => b.punts - a.punts);
+  const TOTS_A = ordena(cand);
+  const A = TOTS_A.filter(x => !(x.oients >= FAMOS)).slice(0, 25);
+  const F = TOTS_A.filter(x => x.oients >= FAMOS).slice(0, 15);   // molt coneguts: segurament ja els coneixes (a part, plegats)
   const perArtista = new Map();
   const jaA = new Set(A.map(x => x.k));
   const brossa = /^(image hidden|various artists|varios|unknown|untitled)$/i;
-  const D = ordena(candD).filter(x => !brossa.test(x.artista) && !brossa.test(x.titol) && !jaA.has(tok2(x.artista))).filter(x => { const n = perArtista.get(tok2(x.artista))||0; perArtista.set(tok2(x.artista), n+1); return n < 2; }).slice(0, 25);
-  return {A, D, base, I};
+  const jaF = new Set(F.map(x => x.k));
+  const D = ordena(candD).filter(x => !brossa.test(x.artista) && !brossa.test(x.titol) && !RECOPILATORI.test(x.titol) && !(x.oients >= FAMOS) && !jaA.has(tok2(x.artista)) && !jaF.has(tok2(x.artista))).filter(x => { const n = perArtista.get(tok2(x.artista))||0; perArtista.set(tok2(x.artista), n+1); return n < 2; }).slice(0, 25);
+  return {A, D, F, base, I};
 }
 async function obreRecs(){
   const sh = $('#sheet'); current = null; editing = false; recsOpen = true;
   sh.hidden = false; $('#scrim').hidden = false; document.body.style.overflow = 'hidden';
   if(!sh.querySelector('#recsBody')) sh.innerHTML = `<div class="bar"><button class="btn ghost" type="button" data-close>← Tanca</button></div>
-  <div class="body"><h2 id="sheetTitle" class="brand" style="margin-bottom:12px">La teva identitat musical</h2><div id="recsBody"><p class="who2">Calculant…</p></div></div>`;
-  const {A, D, base, I} = await calculaRecs();
+  <div class="body"><h2 id="sheetTitle" class="brand" style="margin-bottom:12px">Recomanacions per a tu</h2><div id="recsBody"><p class="who2">Calculant…</p></div></div>`;
+  const {A, D, F, base, I} = await calculaRecs();
   if(!recsOpen) return;
   const top = M => [...M.entries()].sort((a,b) => b[1]-a[1]).slice(0, 3).map(x => x[0]);
   const perque = c => `<span class="who2 rq">Hi coincideixen ${top(c.per).map(esc).join(', ')}${c.per.size > 3 ? ` i ${c.per.size-3} més` : ''}</span>`;
   const etiq = c => (c.encaix != null ? `<span class="fit" title="Quant s'assembla al teu perfil musical">${c.encaix}%</span>` : '')
     + c.tags.map(e => `<span class="tag">${esc(e)}</span>`).join('')
-    + (c.oients != null && c.oients < 150000 ? '<span class="tag nou">Poc conegut</span>' : '');
+    + (c.oients != null && c.oients < 150000 ? '<span class="tag nou">Poc conegut</span>' : '')
+    + (c.fonts?.size ? ` <span class="who2 rq">· ho diuen ${c.fonts.size} ${c.fonts.size > 1 ? 'fonts' : 'font'}:</span> ${chipsFont(c)}` : '');
   const ign = (t, k) => `<button class="ign" type="button" data-ign="${t}" data-clau="${esc(k)}" title="Descarta: no me'l tornis a proposar">✕</button>`;
   const max = I.tags[0]?.[1] || 1;
   const perfilHTML = I.tags.length ? `<div class="ident">
@@ -1013,10 +1021,11 @@ async function obreRecs(){
       Artistes que et defineixen: ${I.claus.map(esc).join(', ')}</p></div>`
     : `<p class="notice">Encara no tinc el teu perfil d'estils. Ves a <b>Eines → Calcula la meva identitat musical</b> al PC (tarda uns 40 minuts la primera vegada); si no, es farà a poc a poc cada dia a les 14:30.</p>`;
   $('#recsBody').innerHTML = perfilHTML
-    + `<p class="who2" style="margin:14px 0 0">Propostes que no tens, ordenades pel % d'encaix amb aquest perfil. Els molt famosos baixen, perquè segurament ja els coneixes. El nom obre la biografia; ✕ el descarta per sempre.</p>`
+    + `<p class="who2" style="margin:14px 0 0">Propostes que no tens, ordenades pel % d'encaix amb aquest perfil. Els molt famosos baixen, perquè segurament ja els coneixes. Només surten els que proposen almenys 2 fonts (Last.fm, Apple Music, Discogs) o 3 dels teus artistes. El nom obre la biografia; ✕ el descarta per sempre (també a les fitxes dels discos).</p>`
     + (!base ? '<p class="notice">Encara no hi ha propostes: es van recollint a mesura que el PC completa els discos.</p>' : '')
     + (A.length ? `<h3 class="sec">Artistes per a tu · ${A.length}</h3><ul class="disc recs">${A.map(x => `<li><div><button class="link" type="button" data-info="${esc(x.nom)}">${esc(x.nom)}</button> ${etiq(x)}<br>${perque(x)}</div>${ign('artistes', x.k)}</li>`).join('')}</ul>` : '')
     + (D.length ? `<h3 class="sec">Discos per a tu · ${D.length}</h3><ul class="disc recs">${D.map(x => `<li><div><a href="${enllacFont(x)}" target="_blank" rel="noopener">${esc(x.titol)}</a> <span class="who2">${esc(x.artista)}${x.any?' · '+esc(x.any):''}</span> ${etiq(x)}<br>${perque(x)}</div>${ign('discos', x.k)}</li>`).join('')}</ul>` : '')
+    + (F.length ? `<details style="margin-top:12px"><summary class="who2">Molt coneguts · ${F.length} (segurament ja els coneixes)</summary><ul class="disc recs">${F.map(x => `<li><div><button class="link" type="button" data-info="${esc(x.nom)}">${esc(x.nom)}</button> ${etiq(x)}<br>${perque(x)}</div>${ign('artistes', x.k)}</li>`).join('')}</ul></details>` : '')
     + `<p class="who2" style="margin-top:16px">Perfil fet amb ${I.ambLF} dels teus ${I.total} artistes · propostes recollides de ${base}. Cada dia el PC n'hi afegeix més.</p>`;
 }
 async function ignora(tipus, clau){
