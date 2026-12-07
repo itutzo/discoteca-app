@@ -173,6 +173,8 @@ fieldset.sups input{width:auto}
 .esf-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:calc(8px + env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) 8px max(12px,env(safe-area-inset-left,0px));background:var(--surface);border-bottom:1px solid var(--line)}
 .esf-bar .brand{font-size:22px}
 .esf-bar input{flex:1 1 160px;min-width:0;border:0;background:var(--sunk);border-radius:var(--r);padding:8px 12px;outline:none}
+.esf-filtres{display:flex;gap:8px;flex-wrap:wrap;flex-basis:100%}
+.esf-filtres select{border:1px solid var(--line);background:var(--surface);border-radius:var(--r);padding:5px 8px;max-width:100%;min-width:0;flex:0 1 auto}
 #esfCv{flex:1;min-height:0;width:100%;touch-action:none;cursor:grab;display:block}
 .esf-peu{position:absolute;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));font:12px/1.6 var(--f-mono);color:var(--muted);pointer-events:none;max-width:calc(100% - 24px)}
 .esf-lg i{display:inline-block;width:18px;height:0;border-top:1px solid var(--muted);vertical-align:middle;margin:0 4px 0 10px}
@@ -190,6 +192,7 @@ fieldset.sups input{width:auto}
   .esf-info{top:auto;left:max(8px,env(safe-area-inset-left,0px));right:max(8px,env(safe-area-inset-right,0px));width:auto;max-height:46%;bottom:calc(8px + env(safe-area-inset-bottom,0px))}
   .esf-ajuda{display:none}
   .esf-bar{gap:8px}
+  .esf-filtres select{flex:1 1 30%;font-size:13px}
   .esf-bar .chip{font-size:11px;padding:3px 9px;letter-spacing:.03em}
   .esf-lg i{width:12px;margin-left:6px}
 }
@@ -1126,6 +1129,9 @@ function esfGraf(){
   const musics = new Map();
   for(const d of discs){
     const g = grupDe.get(String(d.artista)); if(!g) continue;
+    if(d.estil) (g.est || (g.est = new Set())).add(kEstil(d.estil));
+    g.nota = Math.max(g.nota || 0, num(d.classificacio));
+    if(+d.any > 1900) (g.dec || (g.dec = new Set())).add(Math.floor(+d.any/10)*10);
     for(const p of (d.interprets || [])){
       if(!p || !p[0] || (!esf.tecnics && !esfMusica(p[1] || ''))) continue;
       const k = esfPersona(p[0]); if(k.length < 3) continue;
@@ -1146,7 +1152,7 @@ function esfGraf(){
     }
   }
   const usats = new Set(); unio.forEach(u => { usats.add(u.a); usats.add(u.b); });
-  const N = [...usats].map(g => ({k:'a' + g.ids[0], nom:g.nom, ids:g.ids, n:g.n, rec:false, deg:0, wmax:0, veins:[]}));
+  const N = [...usats].map(g => ({k:'a' + g.ids[0], nom:g.nom, ids:g.ids, n:g.n, rec:false, deg:0, wmax:0, veins:[], est:g.est || new Set(), nota:g.nota || 0, dec:g.dec || new Set()}));
   const idx = new Map(); N.forEach((x, i) => idx.set(x.k, i));
   const E = [...unio.values()].map(u => ({a:idx.get('a' + u.a.ids[0]), b:idx.get('a' + u.b.ids[0]), w:u.m.length, m:u.m.sort(), rec:false}));
   E.forEach((e, i) => { for(const v of [e.a, e.b]){ const x = N[v]; x.deg++; x.wmax = Math.max(x.wmax, e.w); x.veins.push(i); } });
@@ -1285,7 +1291,7 @@ function esfDibuixa(){
   ctx.clearRect(0, 0, cv.width, cv.height);
   const sel = esf.sel, act = new Set();
   if(sel >= 0){ act.add(sel); for(const ei of N[sel].veins){ const e = E[ei]; act.add(e.a); act.add(e.b); } }
-  const visible = e => !(esf.forts && !e.rec && e.w < 2) && (esf.recs || !e.rec);
+  const visible = e => !(esf.forts && !e.rec && e.w < 2) && (esf.recs || !e.rec) && esfVeu(e.a) && esfVeu(e.b);
   // unions agrupades per gruix i profunditat (pocs traços per fotograma: àgil també al mòbil)
   const cubs = new Map();
   for(let i = 0; i < E.length; i++){
@@ -1319,7 +1325,7 @@ function esfDibuixa(){
   for(let i = 0; i < N.length; i++) ord[i] = i;
   ord.sort((a, b) => P[4*a+2] - P[4*b+2]);
   for(const i of ord){
-    const x = N[i]; if(x.rec && !esf.recs) continue;
+    const x = N[i]; if((x.rec && !esf.recs) || !esfVeu(i)) continue;
     if(esf.forts && !x.rec && x.wmax < 2 && !act.has(i)) continue;
     const t = (P[4*i+2] + 1) / 2, r = (x.rec ? 3.5 : 1.8 + Math.min(6, 1.1*Math.sqrt(x.deg))) * dpr * P[4*i+3] * Math.sqrt(esf.zoom) * esf.escala;
     let a = 0.2 + 0.8*t*t; if(sel >= 0 && !act.has(i)) a *= 0.12;
@@ -1336,7 +1342,7 @@ function esfDibuixa(){
   // noms: la seleccionada i les seves unions, la que hi ha sota el ratolí i les més connectades de davant
   ctx.globalAlpha = 1; ctx.font = `${11*dpr}px ${getComputedStyle(document.body).fontFamily}`; ctx.textBaseline = 'middle';
   const ocup = [], posa = (i, fort) => {
-    const x = N[i]; if(x.rec && !esf.recs) return;
+    const x = N[i]; if((x.rec && !esf.recs) || !esfVeu(i)) return;
     const w = ctx.measureText(x.nom).width, px = P[4*i] + 7*dpr, py = P[4*i+1], h = 13*dpr;
     if(!fort && ocup.some(o => px < o[2] && px + w > o[0] && py - h/2 < o[3] && py + h/2 > o[1])) return;
     ocup.push([px, py - h/2, px + w, py + h/2]);
@@ -1345,9 +1351,9 @@ function esfDibuixa(){
   };
   if(sel >= 0){ posa(sel, true); [...act].filter(i => i !== sel && P[4*i+2] > -0.3).sort((a, b) => N[b].deg - N[a].deg).slice(0, 40).forEach(i => posa(i, false)); }
   if(esf.hov >= 0) posa(esf.hov, true);
-  if(sel < 0){ const top = esf.top || (esf.top = [...N.keys()].filter(i => !N[i].rec).sort((a, b) => N[b].deg - N[a].deg).slice(0, 60));
-    const quants = Math.round(18 * esf.zoom);
-    top.filter(i => P[4*i+2] > 0.25).slice(0, quants).forEach(i => posa(i, false)); }
+  if(sel < 0){ const top = esf.top || (esf.top = [...N.keys()].filter(i => !N[i].rec && esfVeu(i)).sort((a, b) => N[b].deg - N[a].deg).slice(0, 60));
+    const quants = Math.round(18 * esf.zoom), poques = top.length < 80;
+    top.filter(i => P[4*i+2] > (poques ? -0.2 : 0.25)).slice(0, quants).forEach(i => posa(i, false)); }
   ctx.globalAlpha = 1;
 }
 function esfBucle(){
@@ -1363,6 +1369,20 @@ function esfBucle(){
   if(mou || esf.dirty){ esfDibuixa(); esf.dirty = false; }
   if(mou || esf.dirty) esf.raf = requestAnimationFrame(esfBucle);
 }
+// filtres (estil, nota, època): només amaguen, no tornen a ordenar l'esfera
+function esfFiltra(){
+  const {N, E} = esf, f = esf.f || {}, vis = esf.vis = new Uint8Array(N.length);
+  const passa = x => (!f.estil || x.est.has(f.estil)) && (!f.nota || x.nota >= f.nota) && (!f.dec || x.dec.has(f.dec));
+  N.forEach((x, i) => { if(!x.rec) vis[i] = passa(x) ? 1 : 0; });
+  N.forEach((x, i) => { if(x.rec) vis[i] = x.veins.some(ei => vis[E[ei].a]) ? 1 : 0; });
+  const nb = N.filter((x, i) => vis[i] && !x.rec).length, nr = N.filter((x, i) => vis[i] && x.rec).length;
+  let ne = 0, nf = 0; for(const e of E) if(!e.rec && vis[e.a] && vis[e.b]){ ne++; if(e.w >= 2) nf++; }
+  $('#esfResum').textContent = `${nb} bandes · ${ne} unions · ${nf} per més d'un músic${nr ? ` · ${nr} recomanades` : ''}`;
+  esf.top = null;
+  if(esf.sel >= 0 && !vis[esf.sel]) esfTria(-1);
+  esfRefresca();
+}
+const esfVeu = i => !esf.vis || esf.vis[i];
 const esfRefresca = () => { esf.dirty = true; if(!esf.raf) esf.raf = requestAnimationFrame(esfBucle); };
 function esfMida(){
   const cv = esf.cv; esf.dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1372,7 +1392,7 @@ function esfToca(cx, cy){
   const r = esf.cv.getBoundingClientRect(), x = (cx - r.left) * esf.dpr, y = (cy - r.top) * esf.dpr, P = esf.P; if(!P) return -1;
   const R2 = (16*esf.dpr) ** 2; let best = -1, bs = 9;
   for(let i = 0; i < esf.N.length; i++){
-    const n = esf.N[i]; if(n.rec && !esf.recs) continue;
+    const n = esf.N[i]; if((n.rec && !esf.recs) || !esfVeu(i)) continue;
     if(esf.forts && !n.rec && n.wmax < 2) continue;
     const d = (P[4*i] - x) ** 2 + (P[4*i+1] - y) ** 2; if(d > R2) continue;
     const s = d / R2 - P[4*i+2] * 0.6;   // a prop del dit i, si n'hi ha dues, la de davant
@@ -1393,8 +1413,8 @@ function esfTria(i, centra){
       <p class="who2">La proposen: ${x.per.map(esc).join(', ')}</p>
       <p><button class="btn" type="button" data-info="${esc(x.nom)}">Biografia i discografia</button></p>`;
   } else {
-    const L = x.veins.map(ei => E[ei]).filter(e => !e.rec).sort((a, b) => b.w - a.w || esf.N[a.a === i ? a.b : a.a].nom.localeCompare(esf.N[b.a === i ? b.b : b.a].nom));
-    const R = x.veins.map(ei => E[ei]).filter(e => e.rec);
+    const L = x.veins.map(ei => E[ei]).filter(e => !e.rec && esfVeu(e.a) && esfVeu(e.b)).sort((a, b) => b.w - a.w || esf.N[a.a === i ? a.b : a.a].nom.localeCompare(esf.N[b.a === i ? b.b : b.a].nom));
+    const R = x.veins.map(ei => E[ei]).filter(e => e.rec && esfVeu(e.b));
     const forts = L.filter(e => e.w >= 2).length;
     box.innerHTML = `<button class="btn ghost esf-x" type="button" data-esf-tanca aria-label="Tanca">×</button>
       <h3>${esc(x.nom)}</h3>
@@ -1412,14 +1432,11 @@ async function esfConstrueix(){
   const sel = esf.sel >= 0 ? esf.N[esf.sel].k : null;
   const g = esfGraf(); esf.N = g.N; esf.E = g.E; esf.top = null; esf.ord = null; esf.P = null; esf.sel = -1;
   esfPosicions();
-  const nForts = g.E.filter(e => e.w >= 2).length;
-  $('#esfResum').textContent = `${g.N.length} bandes · ${g.E.length} unions · ${nForts} per més d'un músic`;
-  esfRefresca();
+  esfFiltra();
   const L = await esfAfegeixRecs();
   if(!esf.on) return;
   esfMuntaRecs(L); esf.top = null; esf.ord = null; esf.P = null;
-  const nr = esf.N.filter(x => x.rec).length;
-  if(nr) $('#esfResum').textContent += ` · ${nr} recomanades`;
+  esfFiltra();
   if(sel){ const i = esf.N.findIndex(x => x.k === sel); if(i >= 0) esfTria(i, false); }
   esfRefresca();
 }
@@ -1436,6 +1453,11 @@ function obreEsfera(){
           <button class="chip" type="button" id="esfRecs" aria-pressed="true" title="Bandes recomanades que encara no tens (difuminades)">Recomanades</button>
           <button class="chip" type="button" id="esfTec" aria-pressed="false" title="Compta també productors, enginyers i altres tècnics">Amb tècnics</button>
           <button class="chip" type="button" id="esfAuto" aria-pressed="true" title="Gira sola">Gira</button>
+        </div>
+        <div class="esf-filtres">
+          <select id="esfEstil" aria-label="Estil"></select>
+          <select id="esfNota" aria-label="Nota mínima"><option value="">Qualsevol nota</option><option value="9">9 o més</option><option value="8">8 o més</option><option value="7">7 o més</option></select>
+          <select id="esfDec" aria-label="Època"></select>
         </div>
       </div>
       <canvas id="esfCv"></canvas>
@@ -1481,8 +1503,14 @@ function obreEsfera(){
     });
     $('#esfQ').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); esfBusca(e.target.value, true); e.target.blur(); } });
     $('#esfQ').addEventListener('input', e => { clearTimeout(esf.qt); esf.qt = setTimeout(() => esfBusca(e.target.value, false), 250); });
+    const canvi = () => { esf.f = {estil:kEstil($('#esfEstil').value), nota:+$('#esfNota').value || 0, dec:+$('#esfDec').value || 0}; esfFiltra(); };
+    ['#esfEstil', '#esfNota', '#esfDec'].forEach(q => $(q).addEventListener('change', canvi));
     window.addEventListener('resize', () => { if(esf.on) esfMida(); });
   }
+  // opcions dels filtres: els estils del catàleg (els mateixos del desplegable principal) i les dècades que tens
+  const se = $('#esfEstil'), ve = se.value; se.innerHTML = $('#fEstil').innerHTML; se.options[0].textContent = 'Tots els estils'; se.value = ve;
+  const sd = $('#esfDec'), vd = sd.value, decs = [...new Set(discs.map(d => +d.any > 1900 ? Math.floor(+d.any/10)*10 : 0).filter(Boolean))].sort();
+  sd.innerHTML = '<option value="">Totes les èpoques</option>' + decs.map(d => `<option value="${d}">Anys ${d}</option>`).join(''); sd.value = vd;
   ov.hidden = false; esf.on = true; document.body.style.overflow = 'hidden';
   esfColors(); esfMida();
   if(!esf.N.length || esf.vistos !== discs.length){ esf.vistos = discs.length; esfConstrueix(); }
@@ -1491,10 +1519,10 @@ function obreEsfera(){
 function esfBusca(q, centra){
   const w = norm(q).replace(/[^a-z0-9]/g, ''); if(w.length < 2) return;
   let best = -1, bp = 0;
-  esf.N.forEach((x, i) => { if(x.rec && !esf.recs) return; const k = norm(x.nom).replace(/^the\s+|,\s*the$/, '').replace(/[^a-z0-9]/g, '');
+  esf.N.forEach((x, i) => { if((x.rec && !esf.recs) || !esfVeu(i)) return; const k = norm(x.nom).replace(/^the\s+|,\s*the$/, '').replace(/[^a-z0-9]/g, '');
     const p = k === w ? 3 : k.startsWith(w) ? 2 : k.includes(w) ? 1 : 0; if(p > bp || (p === bp && p && x.deg > esf.N[best].deg)){ best = i; bp = p; } });
   if(best >= 0) esfTria(best, true);
-  else if(centra) toast('Aquesta banda no comparteix músics amb cap altra');
+  else if(centra) toast(esf.f && (esf.f.estil || esf.f.nota || esf.f.dec) ? 'No la trobo amb aquests filtres' : 'Aquesta banda no comparteix músics amb cap altra');
 }
 function tancaEsfera(){ const ov = $('#esfera'); if(!ov) return; ov.hidden = true; esf.on = false; document.body.style.overflow = ''; if(esf.raf){ cancelAnimationFrame(esf.raf); esf.raf = 0; } }
 document.addEventListener('keydown', e => { if(e.key === 'Escape' && esf.on && $('#info').hidden){ e.stopImmediatePropagation(); if(esf.sel >= 0) esfTria(-1); else tancaEsfera(); } }, true);
