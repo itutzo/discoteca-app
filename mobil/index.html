@@ -196,7 +196,7 @@ fieldset.sups input{width:auto}
 @media (max-width:700px){
   .esf-bar .brand{display:none}
   .esf-info{top:auto;left:max(8px,env(safe-area-inset-left,0px));right:max(8px,env(safe-area-inset-right,0px));width:auto;max-height:46%;bottom:calc(8px + env(safe-area-inset-bottom,0px))}
-  .esf-ajuda{display:none}
+  .esf-ajuda{font-size:12px}
   .esf-bar{gap:8px}
   .esf-filtres select{flex:1 1 30%;font-size:15px;padding:6px 6px}
   .esf-bar .chip{font-size:12px;padding:4px 9px;letter-spacing:0}
@@ -1356,7 +1356,10 @@ function esfGraf(){
   const idx = new Map(); N.forEach((x, i) => idx.set(x.k, i));
   const E = [...unio.values()].map(u => ({a:idx.get('a' + u.a.ids[0]), b:idx.get('a' + u.b.ids[0]), w:u.m.length, m:u.m.sort(), rec:false}));
   E.forEach((e, i) => { for(const v of [e.a, e.b]){ const x = N[v]; x.deg++; x.wmax = Math.max(x.wmax, e.w); x.veins.push(i); } });
-  return {N, E, grupDe};
+  // músics → punts on toquen (per al filtre per músic del cercador)
+  const MU = new Map();
+  for(const [k, m] of musics){ const ix = [...m.g].map(g => idx.get('a' + g.ids[0])).filter(x => x != null); if(ix.length) MU.set(k, {nom:m.nom, ix}); }
+  return {N, E, grupDe, MU};
 }
 function esfHash(N){ let h = 0; for(const x of N){ for(let i = 0; i < x.k.length; i++) h = (h*31 + x.k.charCodeAt(i)) | 0; } return String(h) + ':' + N.length; }
 function esfPosicions(){
@@ -1466,7 +1469,7 @@ function esfMuntaRecs(L){
 function esfColors(){
   const cs = getComputedStyle(document.documentElement), v = k => cs.getPropertyValue(k).trim();
   const fosc = matchMedia('(prefers-color-scheme:dark)').matches && document.documentElement.dataset.theme !== 'light' || document.documentElement.dataset.theme === 'dark';
-  esf.C = {bg:v('--bg'), fg:v('--fg'), muted:v('--muted'), accent:v('--accent'), warn:v('--warn'), line:fosc ? 'rgb(255,255,255)' : 'rgb(42,31,18)', fosc};
+  esf.C = {bg:v('--bg'), surface:v('--surface'), fg:v('--fg'), muted:v('--muted'), accent:v('--accent'), warn:v('--warn'), line:fosc ? 'rgb(255,255,255)' : 'rgb(42,31,18)', fosc};
 }
 function esfProjecta(){
   const {pos, N} = esf, n = N.length, cv = esf.cv;
@@ -1550,6 +1553,22 @@ function esfDibuixa(){
     ctx.fillStyle = x.rec ? C.muted : C.fg; ctx.fillText(x.nom, px, py);
   };
   if(sel >= 0){ posa(sel, true); [...act].filter(i => i !== sel && P[4*i+2] > -0.3).sort((a, b) => N[b].deg - N[a].deg).slice(0, 40).forEach(i => posa(i, false)); }
+  // músics compartits, escrits al mig de cada línia de la banda triada (les de més músics primer)
+  if(sel >= 0){
+    const fs = 12*dpr, h = 16*dpr, pad = 4*dpr;
+    ctx.font = `italic ${fs}px ${getComputedStyle(document.body).fontFamily}`;
+    const L = N[sel].veins.map(ei => E[ei]).filter(e => !e.rec && visible(e)).sort((a, b) => b.w - a.w);
+    for(const e of L.slice(0, 30)){
+      if(P[4*e.a+2] < -0.3 && P[4*e.b+2] < -0.3) continue;
+      const t = e.m.length > 3 ? e.m.slice(0, 3).join(', ') + ` +${e.m.length - 3}` : e.m.join(', ');
+      const w = ctx.measureText(t).width, mx = (P[4*e.a] + P[4*e.b]) / 2, my = (P[4*e.a+1] + P[4*e.b+1]) / 2;
+      const x0 = mx - w/2 - pad, y0 = my - h/2;
+      if(ocup.some(o => x0 < o[2] && x0 + w + 2*pad > o[0] && y0 < o[3] && y0 + h > o[1])) continue;
+      ocup.push([x0, y0, x0 + w + 2*pad, y0 + h]);
+      ctx.globalAlpha = 0.92; ctx.fillStyle = e.w >= 3 ? C.accent : e.w >= 2 ? C.warn : C.surface; ctx.fillRect(x0, y0, w + 2*pad, h);
+      ctx.globalAlpha = 1; ctx.fillStyle = e.w >= 2 ? C.bg : C.fg; ctx.fillText(t, mx - w/2, my);
+    }
+  }
   if(esf.hov >= 0) posa(esf.hov, true);
   if(sel < 0){ const top = esf.top || (esf.top = [...N.keys()].filter(i => !N[i].rec && esfVeu(i)).sort((a, b) => N[b].deg - N[a].deg).slice(0, 60));
     const quants = Math.round(18 * esf.zoom), poques = top.length < 80;
@@ -1573,7 +1592,8 @@ function esfBucle(){
 function esfFiltra(){
   const {N, E} = esf, f = esf.f || {}, vis = esf.vis = new Uint8Array(N.length);
   const passa = x => (!f.estil || x.est.has(f.estil)) && (!f.nota || x.nota >= f.nota) && (!f.dec || x.dec.has(f.dec));
-  N.forEach((x, i) => { if(!x.rec) vis[i] = passa(x) ? 1 : 0; });
+  N.forEach((x, i) => { if(!x.rec) vis[i] = passa(x) && (!f.music || f.music.ix.includes(i)) ? 1 : 0; });
+  const bm = $('#esfMusic'); if(bm){ bm.hidden = !f.music; if(f.music) bm.textContent = `Músic: ${f.music.nom} ✕`; }
   N.forEach((x, i) => { if(x.rec) vis[i] = x.veins.some(ei => vis[E[ei].a]) ? 1 : 0; });
   const nb = N.filter((x, i) => vis[i] && !x.rec).length, nr = N.filter((x, i) => vis[i] && x.rec).length;
   let ne = 0, nf = 0; for(const e of E) if(!e.rec && vis[e.a] && vis[e.b]){ ne++; if(e.w >= 2) nf++; }
@@ -1622,7 +1642,7 @@ function esfTria(i, centra){
       <p><button class="btn" type="button" data-artist="${esc(x.ids[0])}" data-esf-surt>Veure els seus discos</button>
          <button class="btn ghost" type="button" data-info="${esc(x.nom)}">Biografia</button></p>
       <ul class="esf-l">${L.map(e => { const o = e.a === i ? e.b : e.a;
-        return `<li><button class="link" type="button" data-esf="${o}">${esc(esf.N[o].nom)}</button> <span class="esf-w w${Math.min(3, e.w)}">${e.w}</span><br><span class="who2">${e.m.slice(0, 5).map(esc).join(', ')}${e.m.length > 5 ? ` i ${e.m.length - 5} més` : ''}</span></li>`; }).join('')}</ul>
+        return `<li><button class="link" type="button" data-esf="${o}">${esc(esf.N[o].nom)}</button> <span class="esf-w w${Math.min(3, e.w)}">${e.w}</span><br><span class="who2">${e.m.map(m => `<button class="link esf-mu" type="button" data-esf-music="${esc(m)}" title="Mostra només les bandes d'aquest músic">${esc(m)}</button>`).join(', ')}</span></li>`; }).join('')}</ul>
       ${R.length && esf.recs ? `<p class="who2" style="margin-top:10px">Recomanades a partir d'aquesta banda: ${R.map(e => `<button class="link" type="button" data-esf="${e.b}">${esc(esf.N[e.b].nom)}</button>`).join(', ')}</p>` : ''}`;
   }
   box.hidden = false; box.scrollTop = 0; esfRefresca();
@@ -1630,7 +1650,7 @@ function esfTria(i, centra){
 function esfAutoBtn(){ const b = $('#esfAuto'); if(b) b.setAttribute('aria-pressed', String(esf.auto)); }
 async function esfConstrueix(){
   const sel = esf.sel >= 0 ? esf.N[esf.sel].k : null;
-  const g = esfGraf(); esf.N = g.N; esf.E = g.E; esf.top = null; esf.ord = null; esf.P = null; esf.sel = -1;
+  const g = esfGraf(); esf.N = g.N; esf.E = g.E; esf.MU = g.MU; if(esf.f) esf.f.music = null; esf.top = null; esf.ord = null; esf.P = null; esf.sel = -1;
   esfPosicions();
   esfFiltra();
   const L = await esfAfegeixRecs();
@@ -1647,7 +1667,7 @@ function obreEsfera(){
       <div class="esf-bar">
         <button class="btn ghost" type="button" data-esf-tanca-tot>← Tanca</button>
         <h2 class="brand">Esfera de bandes</h2>
-        <input id="esfQ" type="search" placeholder="Busca una banda…" autocomplete="off" enterkeyhint="search" aria-label="Busca una banda">
+        <input id="esfQ" type="search" placeholder="Busca una banda o un músic…" autocomplete="off" enterkeyhint="search" aria-label="Busca una banda o un músic">
         <div class="chips">
           <button class="chip" type="button" id="esfForts" aria-pressed="false" title="Només les unions per més d'un músic">2+ músics</button>
           <button class="chip" type="button" id="esfRecs" aria-pressed="true" title="Bandes recomanades que encara no tens (difuminades)">Recomanades</button>
@@ -1658,12 +1678,13 @@ function obreEsfera(){
           <select id="esfEstil" aria-label="Estil"></select>
           <select id="esfNota" aria-label="Nota mínima"><option value="">Nota (totes)</option><option value="9">9 o més</option><option value="8">8 o més</option><option value="7">7 o més</option></select>
           <select id="esfDec" aria-label="Època"></select>
+          <button class="chip" type="button" id="esfMusic" aria-pressed="true" hidden title="Treu el filtre del músic"></button>
         </div>
       </div>
       <canvas id="esfCv"></canvas>
       <div class="esf-peu"><span id="esfResum"></span> <span id="esfEstat"></span><br>
         <span class="esf-lg"><i class="w1"></i>1 músic <i class="w2"></i>2 <i class="w3"></i>3 o més <i class="wr"></i>recomanada</span>
-        <span class="esf-ajuda">Arrossega per girar · rodeta o pessic per ampliar · toca una banda</span></div>
+        <span class="esf-ajuda">Arrossega per girar · rodeta o pessic per ampliar · toca una banda per veure els músics que comparteix</span></div>
       <aside class="esf-info" id="esfInfo" hidden></aside>
     </div>`);
     ov = $('#esfera');
@@ -1694,16 +1715,19 @@ function obreEsfera(){
       const t = e.target.closest('button'); if(!t) return;
       if(t.hasAttribute('data-esf-tanca-tot')){ tancaEsfera(); return; }
       if(t.hasAttribute('data-esf-tanca')){ esfTria(-1); return; }
+      if(t.id === 'esfMusicTreu'){ esf.f = {...(esf.f || {}), music:null}; esfTria(-1); esfFiltra(); return; }
       if(t.dataset.esf != null){ esfTria(+t.dataset.esf, true); return; }
       if(t.hasAttribute('data-esf-surt')){ tancaEsfera(); return; }   // i continua cap al filtre per artista
       if(t.id === 'esfForts'){ esf.forts = !esf.forts; t.setAttribute('aria-pressed', String(esf.forts)); esfRefresca(); return; }
       if(t.id === 'esfRecs'){ esf.recs = !esf.recs; t.setAttribute('aria-pressed', String(esf.recs)); esfRefresca(); return; }
+      if(t.dataset.esfMusic != null){ esfMusic(t.dataset.esfMusic); return; }
+      if(t.id === 'esfMusic'){ esf.f = {...(esf.f || {}), music:null}; esfFiltra(); return; }
       if(t.id === 'esfAuto'){ esf.auto = !esf.auto; esfAutoBtn(); esfRefresca(); return; }
       if(t.id === 'esfTec'){ esf.tecnics = !esf.tecnics; t.setAttribute('aria-pressed', String(esf.tecnics)); esfTria(-1); esfConstrueix(); return; }
     });
     $('#esfQ').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); esfBusca(e.target.value, true); e.target.blur(); } });
     $('#esfQ').addEventListener('input', e => { clearTimeout(esf.qt); esf.qt = setTimeout(() => esfBusca(e.target.value, false), 250); });
-    const canvi = () => { esf.f = {estil:kEstil($('#esfEstil').value), nota:+$('#esfNota').value || 0, dec:+$('#esfDec').value || 0}; esfFiltra(); };
+    const canvi = () => { esf.f = {estil:kEstil($('#esfEstil').value), nota:+$('#esfNota').value || 0, dec:+$('#esfDec').value || 0, music:esf.f?.music}; esfFiltra(); };
     ['#esfEstil', '#esfNota', '#esfDec'].forEach(q => $(q).addEventListener('change', canvi));
     window.addEventListener('resize', () => { if(esf.on) esfMida(); });
   }
@@ -1716,13 +1740,34 @@ function obreEsfera(){
   if(!esf.N.length || esf.vistos !== discs.length){ esf.vistos = discs.length; esfConstrueix(); }
   esfRefresca();
 }
+// filtre per músic: només les bandes on toca, amb el panell de les seves bandes
+function esfMusic(nom){
+  const m = esf.MU && esf.MU.get(esfPersona(nom)); if(!m){ toast('Aquest músic no surt a l\'esfera'); return; }
+  esf.f = {...(esf.f || {}), music:m}; esf.sel = -1; esfFiltra();
+  const box = $('#esfInfo'), L = m.ix.filter(i => esfVeu(i)).sort((a, b) => esf.N[a].nom.localeCompare(esf.N[b].nom));
+  box.innerHTML = `<button class="btn ghost esf-x" type="button" data-esf-tanca aria-label="Tanca">×</button>
+    <h3>${esc(m.nom)}</h3><p class="who2">Músic · toca a ${m.ix.length} ${m.ix.length === 1 ? 'banda' : 'bandes'} de la teva discoteca${L.length < m.ix.length ? ` (${L.length} amb aquests filtres)` : ''}</p>
+    <p><button class="btn" type="button" id="esfMusicTreu">Torna a veure totes les bandes</button> <button class="btn ghost" type="button" data-info="${esc(m.nom)}">Biografia</button></p>
+    <ul class="esf-l">${L.map(i => `<li><button class="link" type="button" data-esf="${i}">${esc(esf.N[i].nom)}</button> <span class="who2">· ${esf.N[i].n} ${esf.N[i].n === 1 ? 'disc' : 'discos'}</span></li>`).join('')}</ul>`;
+  box.hidden = false; box.scrollTop = 0;
+  if(L.length) esfAMig(L[0]);
+  esfRefresca();
+}
 function esfBusca(q, centra){
   const w = norm(q).replace(/[^a-z0-9]/g, ''); if(w.length < 2) return;
+  // primer, si és el nom exacte d'un músic, filtra per ell (si també és una banda, mana la banda)
+  const kb = n => norm(n).replace(/^the\s+|,\s*the$/, '').replace(/[^a-z0-9]/g, '');
+  if(esf.MU && esf.MU.has(w) && !esf.N.some(x => kb(x.nom) === w)){ esfMusic(esf.MU.get(w).nom); return; }
   let best = -1, bp = 0;
   esf.N.forEach((x, i) => { if((x.rec && !esf.recs) || !esfVeu(i)) return; const k = norm(x.nom).replace(/^the\s+|,\s*the$/, '').replace(/[^a-z0-9]/g, '');
     const p = k === w ? 3 : k.startsWith(w) ? 2 : k.includes(w) ? 1 : 0; if(p > bp || (p === bp && p && x.deg > esf.N[best].deg)){ best = i; bp = p; } });
   if(best >= 0) esfTria(best, true);
-  else if(centra) toast(esf.f && (esf.f.estil || esf.f.nota || esf.f.dec) ? 'No la trobo amb aquests filtres' : 'Aquesta banda no comparteix músics amb cap altra');
+  else {
+    // cap banda: busca un músic que comenci així (el que toca a més bandes)
+    let mb = null; if(esf.MU) for(const [k, m] of esf.MU) if(k.startsWith(w) && (!mb || m.ix.length > mb.ix.length)) mb = m;
+    if(mb && centra) esfMusic(mb.nom);
+    else if(centra) toast(esf.f && (esf.f.estil || esf.f.nota || esf.f.dec || esf.f.music) ? 'No la trobo amb aquests filtres' : 'No trobo cap banda ni cap músic amb aquest nom');
+  }
 }
 function tancaEsfera(){ const ov = $('#esfera'); if(!ov) return; ov.hidden = true; esf.on = false; document.body.style.overflow = ''; if(esf.raf){ cancelAnimationFrame(esf.raf); esf.raf = 0; } }
 document.addEventListener('keydown', e => { if(e.key === 'Escape' && esf.on && $('#info').hidden){ e.stopImmediatePropagation(); if(esf.sel >= 0) esfTria(-1); else tancaEsfera(); } }, true);
