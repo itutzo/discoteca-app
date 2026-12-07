@@ -37,8 +37,13 @@ class ErrorHTTP(Exception):
         self.code = code
 
 
+_refusat = {}       # Last.fm: si refusa la clau (HTTP 403), no s'hi torna en tota l'execució (07/12/2026)
+
+
 def get(url, headers=None, json_=False, binari=False, intents=3):
     host = urllib.parse.urlparse(url).netloc
+    if host in _refusat:
+        raise ErrorHTTP(_refusat[host])
     espera = PAUSA.get(host, 1.0) - (time.time() - _ultim.get(host, 0))
     if espera > 0:
         # les API (Discogs, MusicBrainz, Last.fm) només demanen un ritme màxim; l'espera a l'atzar és per a les webs
@@ -60,7 +65,7 @@ def get(url, headers=None, json_=False, binari=False, intents=3):
                             b = gzip.decompress(b)
                         code = rr.status
                 except urllib.error.HTTPError as e:
-                    code, b = e.code, b''
+                    code, b = e.code, (e.read() or b'')
             if code == 404:
                 return None
             if code in (429, 503) and i < intents - 1:
@@ -73,6 +78,16 @@ def get(url, headers=None, json_=False, binari=False, intents=3):
                     continue
                 time.sleep(30 * (i + 1))
                 continue
+            if code == 403 and host == 'ws.audioscrobbler.com':
+                # Last.fm diu 403 quan la clau no és vàlida o està suspesa: es diu una vegada el motiu (el missatge
+                # de Last.fm, mai la clau) i no es fan més consultes inútils fins a la propera execució
+                try:
+                    j = json.loads(b.decode('utf-8', 'replace'))
+                    motiu = f"error {j.get('error')}: {j.get('message')}"
+                except Exception:
+                    motiu = 'sense motiu'
+                _refusat[host] = code
+                log(f'  Last.fm refusa les consultes (HTTP 403, {motiu}); no es torna a provar fins a la propera execució')
             if code >= 400:
                 raise ErrorHTTP(code)
             if binari:

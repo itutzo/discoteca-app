@@ -1580,6 +1580,10 @@ def completa(d, artistes, estils_meus):
     auto = set(d.get('auto', []))
     fonts_d = dict(d.get('fonts', {}))
     canvis = []
+    # fonts que no han respost en aquesta passada (error de xarxa, MusicBrainz carregat, una descàrrega que falla):
+    # el disc es torna a provar sol (`font_fallada`, tanda()), no queda a mitges fins que algú premi «Completa
+    # aquest disc» (07/12/2026, cas «Furiosity» de Monster Truck: MusicBrainz 503 i sense caràtula ni compositors)
+    fallades = set()
 
     def omple(k, v):
         if v and not d.get(k):
@@ -1617,6 +1621,7 @@ def completa(d, artistes, estils_meus):
                 or DG.cerca_relacionat(nom_art, titol, d.get('any', ''))
     except Exception as e:
         log(f'  Discogs: error {e!r}')
+        fallades.add('Discogs')
     # 1a. disc nou del NAS: el de Discogs trobat pel nom només serveix si té els mateixos temes que la carpeta (la
     # carpeta «Touch» de Noiseworks i el «Touch» del grup austríac Touch, 11/11/2026). Es comparen els temes tal com
     # són i també nets («Dozer - Rising» = «Rising»).
@@ -1633,6 +1638,7 @@ def completa(d, artistes, estils_meus):
                 x = DG.cerca(a, t, d.get('any', ''), temes_nets) or DG.cerca_aprox(a, t, temes_nets, d.get('any', ''))
             except Exception as e:
                 log(f'  Discogs: error {e!r}')
+                fallades.add('Discogs')
                 break
             if x and encaixa(x):
                 dg, variant = x, (a, t)
@@ -1750,6 +1756,7 @@ def completa(d, artistes, estils_meus):
             mb = fonts.musicbrainz(nom_art, titol)
         except Exception as e:
             log(f'  MusicBrainz: error {e!r}')
+            fallades.add('MusicBrainz')
     if mb and not mb_encaixa(mb, d, dg, temes_nets or temes_crus):
         # un altre artista amb el mateix nom («Borracho»): ni l'enllaç ni les seves dades
         log(f"  MusicBrainz: el disc que hi ha ({mb['url']}) no és aquest (temes o any diferents), no es fa servir")
@@ -1882,9 +1889,11 @@ def completa(d, artistes, estils_meus):
 
     # 5. Caràtula
     if not d.get('caratula'):
+        provades = 0
         for url in [(am or {}).get('caratula'), (dg or {}).get('caratula'), (mb or {}).get('caratula')]:
             if not url:
                 continue
+            provades += 1
             b = fonts.descarrega(url)
             if b and b[:3] == b'\xff\xd8\xff':
                 with open(os.path.join(comu.CARATULES, f"{d['id']}.jpg"), 'wb') as f:
@@ -1893,6 +1902,8 @@ def completa(d, artistes, estils_meus):
                 d['cv'] = int(time.time())
                 auto.add('caratula'); canvis.append('caratula')
                 break
+        if provades and not d.get('caratula'):
+            fallades.add('caràtula')        # la font en té, però la descàrrega ha fallat
     # si cap font no en té (Discogs sense imatges, Cover Art Archive buit), la portada d'Apple Music (05/12/2026)
     if not d.get('caratula') and (fonts_d or d.get('fonts')) and nom_art and titol \
             and not cancons_soltes(nom_art, titol):
@@ -1902,6 +1913,8 @@ def completa(d, artistes, estils_meus):
                 fonts_d.setdefault('Apple Music', d['fonts'].get('Apple Music'))
         except Exception as e:
             log(f'  Caràtula d\'Apple Music: error {e!r}')
+            fallades.add('Apple Music')
+            d.pop('cv_ap', None)            # no ha respost: no compta com a provat (es tornaria a mirar al cap de 90 dies)
 
     # 6. Recomanacions de l'artista (com a màxim un cop cada 6 mesos)
     try:
@@ -1912,6 +1925,10 @@ def completa(d, artistes, estils_meus):
     d['fonts'] = fonts_d
     d['auto'] = sorted(auto)
     d['proc'] = AVUI
+    if fallades:
+        d['font_fallada'] = sorted(fallades)
+    else:
+        d.pop('font_fallada', None)
     if canvis:
         d['revisar'] = True
     if d.get('estat') == 'pendent' and (am or dg or mb):
@@ -2316,6 +2333,30 @@ def marca_dobles():
     log(f'Discos dobles: {n} discos es tornaran a completar per saber de quin CD és cada tema')
 
 
+def reintenta_fallats():
+    """Un sol cop (07/12/2026): els discos completats des de l'1/12 sense MusicBrainz i amb dades que falten
+    (caràtula, compositors o intèrprets) es tornen a completar. Aquells dies MusicBrainz deia 503 sovint i el programa
+    encara no apuntava quines fonts no havien respost (cas «Furiosity» de Monster Truck)."""
+    fetes = llegeix('migracions.json', {})
+    if fetes.get('reintenta_fallats'):
+        return
+    with comu.BLOC:
+        discs = llegeix('discs.json', [])
+        n = 0
+        for d in discs:
+            if (d.get('proc') or '') < '2026-12-01' or not d.get('fonts') or 'MusicBrainz' in d['fonts']:
+                continue
+            t = d.get('temes') or []
+            if not d.get('caratula') or not d.get('interprets') or (t and not all(len(x) > 2 and x[2] for x in t)):
+                d['reintenta'] = True
+                n += 1
+        if n:
+            desa('discs.json', discs)
+    fetes['reintenta_fallats'] = AVUI
+    desa('migracions.json', fetes)
+    log(f'Fonts que no responien: {n} discos completats des de l\'1/12 es tornaran a completar')
+
+
 def deixa_allmusic():
     """Un sol cop (10/11/2026): AllMusic ja no es consulta, així que els discos que esperaven tornar-hi a provar
     (marca `am_error`) deixen d'esperar. Les dades que ja tenien d'AllMusic es queden igual."""
@@ -2639,6 +2680,9 @@ def revisa_estils(n=200):
     return len(resultat)
 
 
+REINTENTS_FONT = 4      # quantes vegades es torna a provar sol un disc on alguna font no ha respost
+
+
 def tanda(mode, n, id_=None):
     artistes = llegeix('artistes.json', {})
     discs = llegeix('discs.json', [])
@@ -2672,32 +2716,68 @@ def tanda(mode, n, id_=None):
     log(f'Tanda «{mode}»: {total} discos')
     fets, compte = 0, {'dg': 0, 'mb': 0}
     desador = Desador()
+    repetir = []        # discos on alguna font no ha respost: es tornen a provar al final d'aquesta mateixa tanda
+
+    def fes(d, i, total, segona=False):
+        nonlocal fets
+        nom = f"{artistes.get(str(d['artista']), '?')} - {d.get('titol', '')}"
+        estat(f"{'Segona passada · ' if segona else ''}{i}/{total} · {nom}")
+        abans = json.loads(json.dumps(d))
+        try:
+            d.pop('reintenta', None)
+            canvis, am, dg, mb = completa(d, artistes, estils_meus)
+            ff = d.get('font_fallada') or []
+            log(f"  {nom}: {', '.join(canvis) or 'res de nou'} (Discogs {'sí' if dg else 'no'}"
+                f", MusicBrainz {'sí' if mb else 'no'}{'; no han respost: ' + ', '.join(ff) if ff else ''})")
+            if not segona:
+                compte['dg'] += 1 if dg else 0
+                compte['mb'] += 1 if mb else 0
+            if not am and not dg and not mb and not ff:
+                d['no_trobat'] = AVUI
+            elif am or dg or mb:
+                d.pop('no_trobat', None)
+            fets += 1 if canvis and not segona else 0
+            if ff:
+                d['fall_n'] = d.get('fall_n', 0) + 1
+                if d['fall_n'] <= REINTENTS_FONT:
+                    d['reintenta'] = True       # si tampoc respon a la segona passada, a la propera execució
+                    if not segona:
+                        repetir.append(d)
+                else:
+                    d.pop('fall_n', None)       # la propera revisió dels incomplets hi tornarà amb els intents a zero
+                    log(f"  {nom}: {', '.join(ff)} no ha respost en {REINTENTS_FONT} intents; es deixa per a la "
+                        f"revisió dels incomplets")
+            else:
+                d.pop('fall_n', None)
+        except Exception as e:
+            log(f'  {nom}: ERROR {e!r}')
+            d['proc'] = AVUI
+            d['proc_error'] = str(e)[:200]
+        desador.afegeix(abans, d)
+
     try:
         i = 0
         for d in cua:
             if i >= total:
                 break
             i += 1
-            nom = f"{artistes.get(str(d['artista']), '?')} - {d.get('titol', '')}"
-            estat(f'{i}/{total} · {nom}')
-            abans = json.loads(json.dumps(d))
-            try:
-                d.pop('reintenta', None)
-                canvis, am, dg, mb = completa(d, artistes, estils_meus)
-                log(f"  {nom}: {', '.join(canvis) or 'res de nou'} (Discogs {'sí' if dg else 'no'}"
-                    f", MusicBrainz {'sí' if mb else 'no'})")
-                compte['dg'] += 1 if dg else 0
-                compte['mb'] += 1 if mb else 0
-                if not am and not dg and not mb:
-                    d['no_trobat'] = AVUI
-                elif am or dg or mb:
-                    d.pop('no_trobat', None)
-                fets += 1 if canvis else 0
-            except Exception as e:
-                log(f'  {nom}: ERROR {e!r}')
-                d['proc'] = AVUI
-                d['proc_error'] = str(e)[:200]
-            desador.afegeix(abans, d)
+            fes(d, i, total)
+        # segona passada: els discos on una font no ha respost (MusicBrainz carregat, un error de xarxa) es tornen a
+        # completar aquí mateix, perquè no quedin a mitges. Si MusicBrainz deia 503, primer s'espera que s'hagi
+        # acabat la pausa de 5 minuts (`fonts._mb_caigut`): és l'única espera i només quan hi ha discos per repetir.
+        # «Completa aquest disc» (mode disc) no s'espera: el disc queda marcat i es torna a provar a la passada següent.
+        if repetir and mode != 'disc':
+            espera = 0
+            if any('MusicBrainz' in (x.get('font_fallada') or []) for x in repetir):
+                espera = max(0, int(300 - (time.time() - fonts._mb_caigut[0])) + 5)
+            espera = min(espera, 305)
+            log(f"Segona passada: {len(repetir)} discos on alguna font no ha respost"
+                f"{f' (espero {espera} s que MusicBrainz torni a respondre)' if espera else ''}")
+            if espera:
+                estat(f'Espero {espera} s que MusicBrainz torni a respondre per completar {len(repetir)} discos')
+                time.sleep(espera)
+            for j, d in enumerate(repetir, 1):
+                fes(d, j, len(repetir), segona=True)
     finally:
         desador.desa()
     if cua:
@@ -4163,6 +4243,10 @@ def main():
             deixa_allmusic()
         except Exception as e:
             log(f'AllMusic: error {e!r}')
+        try:
+            reintenta_fallats()
+        except Exception as e:
+            log(f'Fonts que no responien: error {e!r}')
         fets = 0
         if a.mode == 'disc' and a.id:
             try:
