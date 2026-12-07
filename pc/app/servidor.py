@@ -58,9 +58,7 @@ def consulta_mb(cami):
         return 200, m[1]
     for i in range(3):
         with MB_BLOC:
-            espera = 1.1 - (time.time() - MB_ULTIM[0])
-            if espera > 0:
-                time.sleep(espera)
+            comu.mb_torn()      # el mateix ritme que les tasques de completar.py (07/12/2026): mai més d'1 per segon
             MB_ULTIM[0] = time.time()
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=MB_UA), timeout=20) as r:
@@ -70,6 +68,8 @@ def consulta_mb(cami):
             MB_MEMORIA[url] = (time.time(), j)
             return 200, j
         except urllib.error.HTTPError as e:
+            if e.code == 503:
+                comu.mb_caigut(marca=True)      # les tasques tampoc no hi pregunten durant 5 minuts
             if e.code not in (429, 502, 503, 504) or i == 2:
                 return e.code, None
         except Exception:

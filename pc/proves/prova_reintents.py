@@ -14,6 +14,7 @@ import comu
 tmp = tempfile.mkdtemp(prefix='reintents_')
 comu.DADES, comu.CARATULES, comu.COPIES, comu.REGISTRE = tmp, tmp, os.path.join(tmp, 'c'), os.path.join(tmp, 'r.txt')
 os.makedirs(comu.COPIES)
+comu.MB_ESTAT = os.path.join(tmp, 'musicbrainz.json')     # el torn i la pausa compartits, aquí a part
 comu.nas_connectat = lambda *a, **k: False
 import fonts
 import completar as C
@@ -120,8 +121,36 @@ d1 = disc('nas1')
 comprova('MusicBrainz' in d1.get('fonts', {}) and not d1.get('font_fallada') and not d1.get('fall_n'),
          '«Completa aquest disc» quan MusicBrainz torna: tot net')
 
-# 3. Disc que no és a Discogs ni a MusicBrainz però sí a Apple Music (Wiser Time «All Fired Up», 07/12/2026): agafa la
-#    caràtula d'Apple Music només si l'any i el nombre de temes encaixen, i continua com a no reconegut (sense fonts)
+# 2b. MusicBrainz en pausa (ha dit 503 fa poc, des d'aquest procés o un altre): no s'hi pregunta, no gasta intents i
+#     la segona passada no s'hi espera 5 minuts ni repeteix els discos (07/12/2026, agilitat)
+def mb_pausa(art, titol):
+    raise fonts.MBEnPausa()
+for d in discs:
+    d.update(estat='pendent', temes=T())
+    for k in ('fonts', 'caratula', 'cv', 'proc', 'auto', 'font_fallada', 'reintenta', 'fall_n'):
+        d.pop(k, None)
+comu.desa('discs.json', discs)
+fonts.musicbrainz = mb_pausa
+comu.mb_caigut(marca=True)
+esperes = []
+C.time.sleep = lambda s: esperes.append(s)
+C.tanda('pendents', 300)
+C.time.sleep = lambda s: None
+d1 = disc('nas1')
+comprova(d1.get('reintenta') and not d1.get('fall_n'), 'MusicBrainz en pausa: es tornarà a provar sense gastar intents')
+comprova(not [s for s in esperes if s > 90], 'MusicBrainz en pausa: la tanda no s\'espera més de 90 s')
+comprova(not d1.get('no_trobat'), 'MusicBrainz en pausa: no queda com a «no trobat»')
+comu._mb_desa({})
+fonts._mb_caigut[0] = 0
+comprova(fonts.mb_pausa() == 0, 'sense 503 recent no hi ha pausa')
+comu.mb_caigut(marca=True)
+comprova(fonts.mb_pausa() > 290, 'un 503 d\'un altre procés també posa la pausa aquí')
+comu._mb_desa({})
+fonts.musicbrainz = mb_fals
+
+# 3. Disc que no és a Discogs ni a MusicBrainz però sí a Apple Music (Wiser Time «All Fired Up», 07/12/2026): si Apple
+#    Music té els mateixos temes, el disc queda identificat (font Apple Music, surt de Pendents) i agafa la caràtula;
+#    si els temes no coincideixen, no es toca
 import so
 C.caratula_apple = CARATULA_APPLE
 C.DG.cerca = lambda *a, **k: None
@@ -129,20 +158,27 @@ C.DG.cerca_per_temes = lambda *a, **k: None
 C.DG.artista_per_titol = lambda *a, **k: None
 fonts.musicbrainz = lambda a, t: None
 ALB = {'artworkUrl100': 'https://img/100x100bb.jpg', 'collectionViewUrl': 'https://music.apple.com/x?uo=4',
-       'releaseDate': '2024-05-01T00:00:00Z', 'trackCount': 4}
+       'releaseDate': '2024-05-01T00:00:00Z', 'trackCount': 4, 'collectionId': 99, 'primaryGenreName': 'Rock'}
 so.busca_album = lambda a, t: (dict(ALB), 'es')
+so.temes_album = lambda i, p: list(TEMES)
 estat.update(mb_cau=0, cv_cau=0)
 artistes['2'] = 'Wiser Time'
+ALTRES = [[str(i + 1), t, '', '', 0, 0] for i, t in enumerate(['Uno', 'Dos', 'Tres', 'Cuatro'])]
 nou = lambda id_, **k: dict({'id': id_, 'artista': '2', 'titol': 'All Fired Up', 'any': '2024', 'estat': 'pendent',
                              'temes': T(), 'auto': ['titol'], 'carpeta': ''}, **k)
-discs = [nou('nas3'), nou('nas4', any='2019'), nou('nas5', temes=T() + T() + T())]
+discs = [nou('nas3'), nou('nas4', temes=ALTRES), nou('nas5', temes=T() + ALTRES + ALTRES),
+         nou('nas6', caratula=True, cv=1, cv_font='https://music.apple.com/x', genere='')]
 comu.desa('artistes.json', artistes)
 comu.desa('discs.json', discs)
 C.tanda('pendents', 300)
-d3, d4, d5 = disc('nas3'), disc('nas4'), disc('nas5')
-comprova(d3.get('caratula') is True and d3.get('cv_font') == 'https://music.apple.com/x', 'disc només a Apple Music: caràtula posada')
-comprova(not d3.get('fonts') and d3.get('estat') == 'pendent', '... i continua com a no reconegut (es tornarà a buscar)')
-comprova(not d4.get('caratula'), 'any diferent del d\'Apple Music: no es posa la caràtula')
-comprova(not d5.get('caratula'), 'nombre de temes diferent: no es posa la caràtula')
+d3, d4, d5, d6 = disc('nas3'), disc('nas4'), disc('nas5'), disc('nas6')
+comprova(d3.get('caratula') is True and (d3.get('fonts') or {}).get('Apple Music') == 'https://music.apple.com/x',
+         'mateixos temes a Apple Music: caràtula i font Apple Music')
+comprova(d3.get('estat') != 'pendent' and not d3.get('no_trobat') and not d3.get('cv_font'), '... i surt de Pendents')
+comprova(not d4.get('caratula') and d4.get('estat') == 'pendent' and not d4.get('fonts'), 'temes diferents: no es toca')
+comprova(not d5.get('caratula') and d5.get('estat') == 'pendent', 'Apple Music amb molts menys temes: no es toca')
+comprova(d6.get('estat') != 'pendent' and (d6.get('fonts') or {}).get('Apple Music') and not d6.get('cv_font'),
+         'disc que ja tenia la caràtula d\'Apple Music (Wiser Time): surt de Pendents')
+comprova(d6.get('genere') == 'Rock' and 'genere' in d6.get('auto', []), '... i agafa el gènere d\'Apple Music si no en tenia')
 print('\nTot correcte' if not mal else f'\n{mal} comprovacions han fallat: NO s\'ha d\'instal·lar')
 sys.exit(1 if mal else 0)

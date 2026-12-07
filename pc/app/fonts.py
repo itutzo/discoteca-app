@@ -52,6 +52,8 @@ def get(url, headers=None, json_=False, binari=False, intents=3):
     h.update(headers or {})
     for i in range(intents):
         try:
+            if host == 'musicbrainz.org':
+                comu.mb_torn()          # el ritme es comparteix amb la pàgina i amb les altres tasques (07/12/2026)
             _ultim[host] = time.time()
             if _sessio:
                 r = _sessio.get(url, headers=h, timeout=30)
@@ -690,14 +692,27 @@ MB_MUSICS = ('instrument', 'vocal', 'performer', 'conductor')     # la resta (pr
 _mb_caigut = [0.0]       # si MusicBrainz no respon (503), no s'hi torna fins al cap de 5 minuts: no es perd temps a cada disc
 
 
+class MBEnPausa(ErrorHTTP):
+    """No s'ha consultat MusicBrainz perquè fa poc ha dit 503 (pausa de 5 minuts, compartida per tots els processos).
+    No és un intent fallat: el disc es torna a provar sense gastar intents (07/12/2026)."""
+    def __init__(self):
+        super().__init__(503)
+
+
+def mb_pausa():
+    """Segons que queden de la pausa de MusicBrainz (d'aquest procés o d'un altre de la Discoteca); 0 si no n'hi ha."""
+    return max(0.0, 300 - (time.time() - _mb_caigut[0]), comu.mb_caigut())
+
+
 def _mb(path, **q):
-    if time.time() - _mb_caigut[0] < 300:
-        raise ErrorHTTP(503)
+    if mb_pausa() > 0:
+        raise MBEnPausa()
     try:
         return _mb_ara(path, **q)
     except ErrorHTTP as e:
         if e.code == 503:
             _mb_caigut[0] = time.time()
+            comu.mb_caigut(marca=True)
         raise
 
 

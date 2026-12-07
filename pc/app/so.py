@@ -95,6 +95,15 @@ def busca_album(artista, titol):
     return None, None
 
 
+def temes_album(id_album, pais):
+    """Els títols dels temes d'un disc d'Apple Music, en ordre (per comprovar que és el disc de la carpeta)."""
+    q = urllib.parse.urlencode({'id': id_album, 'entity': 'song', 'country': pais})
+    j = fonts.get(IT + 'lookup?' + q, json_=True) or {}
+    temes = [r for r in j.get('results', []) if r.get('wrapperType') == 'track' and r.get('trackName')]
+    temes.sort(key=lambda r: (r.get('discNumber') or 1, r.get('trackNumber') or 0))
+    return [r['trackName'] for r in temes]
+
+
 def mostres_album(id_album, pais):
     """Els enllaços de les mostres de 30 s de 3 temes repartits pel disc (el primer, un del mig i un del final)."""
     q = urllib.parse.urlencode({'id': id_album, 'entity': 'song', 'country': pais})

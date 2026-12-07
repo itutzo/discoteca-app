@@ -206,7 +206,8 @@ def reanomena_arxius(ruta, vell, nou_t, art_vell=None, art_nou=None):
     for root, _, files in os.walk(ruta):
         for f in files:
             base, ext = os.path.splitext(f)
-            m = re.match(r'^(.+?)\s*[-–—]\s*(.+?)\s*[-–—]\s*(\d{1,3}\s*[-–—]\s*.+)$', base)
+            m = re.match(r'^(.+?)\s+[-–—]\s+(.+?)\s+[-–—]\s+(\d{1,3}\s*[-–—]\s*.+)$', base) or \
+                re.match(r'^(.+?)\s*[-–—]\s*(.+?)\s*[-–—]\s*(\d{1,3}\s*[-–—]\s*.+)$', base)
             if not m or N(m.group(2)) != N(vell) or ext.lower() not in EXT:
                 continue
             art = m.group(1).strip()
@@ -385,7 +386,8 @@ def parteix_carpeta(nom, net=True):
     Amb net=True també es treuen els identificadors enganxats (UUID de MusicBrainz, enllaços; 05/12/2026)."""
     if net:
         nom = comu.sense_ids(nom)
-    m = CARPETA.match(nom) or re.match(r'^(.+?)\s*[-–—]\s*()(.+)$', nom)
+    # primer pel guió amb espais: a «Lo-Pro - Disintegration Effect» el guionet enganxat és del nom del grup (07/12/2026)
+    m = CARPETA.match(nom) or re.match(r'^(.+?)\s+[-–—]\s+()(.+)$', nom) or re.match(r'^(.+?)\s*[-–—]\s*()(.+)$', nom)
     art, any_, tit = (m.group(1).strip(), m.group(2), m.group(3).strip()) if m else (nom, '', nom)
     # «Dag Nasty - Dag With Shawn (2010)»: l'any va a la fitxa i el títol queda net
     t_net, any_p = comu.titol_net(tit)
@@ -1704,6 +1706,18 @@ def completa(d, artistes, estils_meus):
         corregeix_titol(d, dg['titol'], nom_art)
         auto.add('titol')
         canvis.append('titol')
+    # 1b'. grup amb un guionet al nom («Lo-Pro»): el programa havia partit la carpeta pel guionet (artista «Lo»). Si el
+    # disc trobat (temes comprovats) és d'un artista el nom sencer del qual surt a la carpeta i comença pel que tenia
+    # la fitxa, l'artista bo és el de Discogs, i la carpeta es reanomena (07/12/2026). No és corregir una falta:
+    # l'artista de Discogs és literalment al nom de la carpeta.
+    if dg and str(d.get('id', '')).startswith('nas') and ('artista' in auto or 'titol' in auto):
+        art_dg = re.sub(r'\s*\(\d+\)$', '', dg.get('artista') or '').strip()
+        carp = N(comu.sense_ids(d.get('carpeta') or ''))
+        if art_dg and re.search(r'\w\s*[-–—]\s*\w', art_dg) and N(art_dg) != N(nom_art) and N(nom_art) \
+                and N(art_dg).startswith(N(nom_art)) and N(art_dg) in carp:
+            nom_art, titol = identificat_per_temes(d, dg, nom_art, artistes, 'amb el guionet del nom del grup a')
+            auto |= {'artista', 'titol'}
+            canvis.append('artista')
     # 1c. l'edició de Discogs es tria pel nombre de temes i pels títols (norma del 21/11/2026): si la trobada no té
     # els mateixos temes que la fitxa o la carpeta, es busca la que hi encaixa entre les altres edicions del disc
     if dg and not cancons_soltes(nom_art, titol):
@@ -1754,6 +1768,9 @@ def completa(d, artistes, estils_meus):
     if not am and nom_art and titol:
         try:
             mb = fonts.musicbrainz(nom_art, titol)
+        except fonts.MBEnPausa:
+            fallades.add('MusicBrainz')
+            d['_mb_pausa'] = True       # no s'hi ha preguntat (pausa després d'un 503): no gasta cap intent
         except Exception as e:
             log(f'  MusicBrainz: error {e!r}')
             fallades.add('MusicBrainz')
@@ -1907,13 +1924,22 @@ def completa(d, artistes, estils_meus):
     # si cap font no en té (Discogs sense imatges, Cover Art Archive buit), la portada d'Apple Music (05/12/2026)
     # i també si el disc no és a cap font (ni Discogs ni MusicBrainz) però sí a Apple Music: llavors, a més del mateix
     # artista i títol, ha de tenir el mateix any i el mateix nombre de temes (07/12/2026, Wiser Time «All Fired Up»)
-    if not d.get('caratula') and nom_art and titol and not cancons_soltes(nom_art, titol):
-        trobat = bool(fonts_d or d.get('fonts'))
+    # Un disc que no és a cap font i que Apple Music té amb els mateixos temes queda identificat (surt de Pendents)
+    ap = False
+    trobat = bool(fonts_d or (d.get('fonts') or {}))
+    if (not d.get('caratula') or not trobat) and nom_art and titol and not cancons_soltes(nom_art, titol):
         try:
+            abans = {k: d.get(k) for k in ('any', 'genere')}
             if caratula_apple(d, nom_art, titol, comprova=not trobat):
                 auto.add('caratula'); canvis.append('caratula')
-                if trobat:
-                    fonts_d.setdefault('Apple Music', d['fonts'].get('Apple Music'))
+            if (d.get('fonts') or {}).get('Apple Music'):
+                fonts_d.setdefault('Apple Music', d['fonts']['Apple Music'])
+            if d.pop('ap_ident', None):
+                ap = True
+                for k, v in abans.items():
+                    if not v and d.get(k):
+                        auto.add(k); canvis.append(k)
+                log(f'  {nom_art} - {titol}: identificat per Apple Music (mateixos temes): {fonts_d["Apple Music"]}')
         except Exception as e:
             log(f'  Caràtula d\'Apple Music: error {e!r}')
             fallades.add('Apple Music')
@@ -1934,8 +1960,10 @@ def completa(d, artistes, estils_meus):
         d.pop('font_fallada', None)
     if canvis:
         d['revisar'] = True
-    if d.get('estat') == 'pendent' and (am or dg or mb):
+    if d.get('estat') == 'pendent' and (am or dg or mb or ap):
         d.pop('estat')
+    if ap:
+        d.pop('no_trobat', None)
     return canvis, bool(am), bool(dg), bool(mb)
 
 
@@ -2336,6 +2364,37 @@ def marca_dobles():
     log(f'Discos dobles: {n} discos es tornaran a completar per saber de quin CD és cada tema')
 
 
+def repara_guionet():
+    """Un sol cop (07/12/2026, cas «Lo - 2003 - Lo-Pro»): fitxes de carpetes noves on el programa havia partit pel
+    guionet el nom d'un grup que en porta («Lo-Pro» -> artista «Lo»). Sense consultar res: només els discos amb Discogs
+    on l'enllaç de Discogs no diu «Artista-Títol» de la fitxa i la carpeta porta l'artista de la fitxa enganxat a un
+    guionet («Lo-P…»). Es tornen a completar (`reintenta`) i la regla de `completa()` hi posa l'artista de Discogs."""
+    fetes = llegeix('migracions.json', {})
+    if fetes.get('repara_guionet'):
+        return
+    with comu.BLOC:
+        discs = llegeix('discs.json', [])
+        artistes = llegeix('artistes.json', {})
+        n = 0
+        for d in discs:
+            dg = (d.get('fonts') or {}).get('Discogs') or ''
+            art = artistes.get(str(d.get('artista')), '')
+            m = re.search(r'/release/\d+-([^/?#]+)', dg)
+            if not (m and art and str(d.get('id', '')).startswith('nas') and 'titol' in (d.get('auto') or [])):
+                continue
+            slug = N(m.group(1))
+            if slug == N(art + ' ' + d.get('titol', '')) or not slug.startswith(N(art)):
+                continue
+            if re.search(r'(?<!\w)' + re.escape(art) + r'[-–—]\w', d.get('carpeta') or '', re.I):
+                d['reintenta'] = True
+                n += 1
+        if n:
+            desa('discs.json', discs)
+    fetes['repara_guionet'] = AVUI
+    desa('migracions.json', fetes)
+    log(f'Grups amb guionet al nom: {n} discos es tornaran a completar per arreglar-ne l\'artista')
+
+
 def reintenta_fallats():
     """Un sol cop (07/12/2026): els discos completats des de l'1/12 sense MusicBrainz i amb dades que falten
     (caràtula, compositors o intèrprets) es tornen a completar. Aquells dies MusicBrainz deia 503 sovint i el programa
@@ -2730,19 +2789,24 @@ def tanda(mode, n, id_=None):
             d.pop('reintenta', None)
             canvis, am, dg, mb = completa(d, artistes, estils_meus)
             ff = d.get('font_fallada') or []
+            pausa = d.pop('_mb_pausa', False)
+            ap = 'Apple Music' in (d.get('fonts') or {}) and not d.get('estat')
             log(f"  {nom}: {', '.join(canvis) or 'res de nou'} (Discogs {'sí' if dg else 'no'}"
                 f", MusicBrainz {'sí' if mb else 'no'}{'; no han respost: ' + ', '.join(ff) if ff else ''})")
             if not segona:
                 compte['dg'] += 1 if dg else 0
                 compte['mb'] += 1 if mb else 0
-            if not am and not dg and not mb and not ff:
+            if not am and not dg and not mb and not ap and not ff:
                 d['no_trobat'] = AVUI
-            elif am or dg or mb:
+            elif am or dg or mb or ap:
                 d.pop('no_trobat', None)
             fets += 1 if canvis and not segona else 0
             if ff:
-                d['fall_n'] = d.get('fall_n', 0) + 1
-                if d['fall_n'] <= REINTENTS_FONT:
+                # només compta com a intent si s'ha preguntat a la font i no ha respost; si MusicBrainz estava en
+                # pausa (no s'hi ha preguntat), el disc es torna a provar sense gastar intents
+                if [f for f in ff if not (f == 'MusicBrainz' and pausa)]:
+                    d['fall_n'] = d.get('fall_n', 0) + 1
+                if d.get('fall_n', 0) <= REINTENTS_FONT:
                     d['reintenta'] = True       # si tampoc respon a la segona passada, a la propera execució
                     if not segona:
                         repetir.append(d)
@@ -2766,21 +2830,34 @@ def tanda(mode, n, id_=None):
             i += 1
             fes(d, i, total)
         # segona passada: els discos on una font no ha respost (MusicBrainz carregat, un error de xarxa) es tornen a
-        # completar aquí mateix, perquè no quedin a mitges. Si MusicBrainz deia 503, primer s'espera que s'hagi
-        # acabat la pausa de 5 minuts (`fonts._mb_caigut`): és l'única espera i només quan hi ha discos per repetir.
-        # «Completa aquest disc» (mode disc) no s'espera: el disc queda marcat i es torna a provar a la passada següent.
+        # completar aquí mateix, perquè no quedin a mitges. Si MusicBrainz deia 503, s'espera que s'acabi la seva
+        # pausa només si en queda poc (com a molt 90 s: la tanda no s'allarga); si torna a dir 503, els discos que
+        # el necessiten no es repeteixen més en aquesta tanda (sense gastar intents) i queden per a la passada
+        # següent. «Completa aquest disc» (mode disc) no s'espera.
         if repetir and mode != 'disc':
-            espera = 0
-            if any('MusicBrainz' in (x.get('font_fallada') or []) for x in repetir):
-                espera = max(0, int(300 - (time.time() - fonts._mb_caigut[0])) + 5)
-            espera = min(espera, 305)
-            log(f"Segona passada: {len(repetir)} discos on alguna font no ha respost"
-                f"{f' (espero {espera} s que MusicBrainz torni a respondre)' if espera else ''}")
-            if espera:
-                estat(f'Espero {espera} s que MusicBrainz torni a respondre per completar {len(repetir)} discos')
-                time.sleep(espera)
-            for j, d in enumerate(repetir, 1):
-                fes(d, j, len(repetir), segona=True)
+            cal_mb = lambda x: 'MusicBrainz' in (x.get('font_fallada') or [])
+            espera = int(fonts.mb_pausa()) + 2 if any(cal_mb(x) for x in repetir) and fonts.mb_pausa() > 0 else 0
+            if espera > 90:
+                deixats = [x for x in repetir if cal_mb(x)]
+                repetir = [x for x in repetir if not cal_mb(x)]
+                log(f"Segona passada: MusicBrainz encara no respon; {len(deixats)} discos es tornaran a provar a la "
+                    f"passada següent")
+                espera = 0
+            if repetir:
+                log(f"Segona passada: {len(repetir)} discos on alguna font no ha respost"
+                    f"{f' (espero {espera} s que MusicBrainz torni a respondre)' if espera else ''}")
+                if espera:
+                    estat(f'Espero {espera} s que MusicBrainz torni a respondre per completar {len(repetir)} discos')
+                    time.sleep(espera)
+                saltats = 0
+                for j, d in enumerate(repetir, 1):
+                    if cal_mb(d) and fonts.mb_pausa() > 0:
+                        saltats += 1            # MusicBrainz ha tornat a dir 503: no es perd temps repetint-los
+                        continue
+                    fes(d, j, len(repetir), segona=True)
+                if saltats:
+                    log(f"Segona passada: MusicBrainz ha tornat a dir 503; {saltats} discos es tornaran a provar a "
+                        f"la passada següent")
     finally:
         desador.desa()
     if cua:
@@ -3476,28 +3553,51 @@ def marca_falten(d, temes_dg):
     return falten
 
 
-def apple_encaixa(d, alb):
-    """Per a un disc que no és a Discogs ni a MusicBrainz: el d'Apple Music només val si és del mateix any (si la
-    fitxa en té) i té el mateix nombre de temes que la fitxa (un de diferència com a molt; si la fitxa en té)."""
+def apple_encaixa(d, alb, pais=None):
+    """Per a un disc que no és a Discogs ni a MusicBrainz: el d'Apple Music (mateix artista i títol) només val si en
+    coincideixen els temes, com a la cerca per temes de Discogs (3 o més, el 60 % dels de la fitxa i el 60 % dels
+    d'Apple Music, aparellats un a un). Si la fitxa no té temes: el mateix any i el mateix nombre de temes (un de
+    diferència com a molt). Norma de l'Ignasi: identificar pel nombre de cançons i els seus títols (14/11/2026)."""
+    meus = [t[1] for t in d.get('temes') or [] if len(t) > 1 and comu.NT(t[1])]
+    if len(meus) >= 3 and alb.get('collectionId'):
+        import so
+        seus = so.temes_album(alb['collectionId'], pais or 'es')
+        if seus:
+            iguals = len(comu.aparella_temes(meus, seus))
+            return iguals >= 3 and iguals >= 0.6 * len(meus) and iguals >= 0.6 * len(seus)
     any_d, any_a = str(d.get('any') or '')[:4], str(alb.get('releaseDate') or '')[:4]
-    if any_d and any_a and any_d != any_a:
-        return False
     n = len(d.get('temes') or [])
-    if n and alb.get('trackCount') and abs(int(alb['trackCount']) - n) > 1:
-        return False
-    return bool((any_d and any_a) or (n and alb.get('trackCount')))
+    return bool(any_d and any_a and any_d == any_a and n and alb.get('trackCount')
+                and abs(int(alb['trackCount']) - n) <= 1)
 
 
 def caratula_apple(d, nom_art, titol, comprova=False):
     """La portada del disc a Apple Music (iTunes Search API, el mateix artista i un títol molt semblant), quan cap
     altra font no en té. Desa la data de l'intent (`cv_ap`) per no repetir-lo cada dia. Torna True si l'ha posada.
-    Amb `comprova` (disc que no és a cap altra font) també han d'encaixar l'any i el nombre de temes, i Apple Music
-    no s'apunta com a font del disc (camp `cv_font`): el disc continua com a no reconegut i es torna a buscar."""
+    Amb `comprova` (disc que no és a Discogs ni a MusicBrainz) el disc d'Apple Music ha de tenir els mateixos temes
+    (`apple_encaixa()`); llavors el disc queda identificat per Apple Music: s'apunta com a font, surt de Pendents i
+    se n'omplen l'any i el gènere si la fitxa no en té (07/12/2026, Wiser Time «All Fired Up»). `d['ap_ident']`
+    diu que s'ha identificat així."""
     import so
     d['cv_ap'] = AVUI
-    alb, _ = so.busca_album(comu.nom_net(nom_art, artista=True, the_davant=True)[0] if comprova else nom_art, titol)
-    url = (alb or {}).get('artworkUrl100') or ''
-    if not url or (comprova and not apple_encaixa(d, alb)):
+    alb, pais = so.busca_album(comu.nom_net(nom_art, artista=True, the_davant=True)[0] if comprova else nom_art, titol)
+    if not alb or (comprova and not apple_encaixa(d, alb, pais)):
+        return False
+    enllac = alb.get('collectionViewUrl', '').split('?')[0]
+    fonts_ap = dict(d.get('fonts') or {})
+    if comprova:
+        fonts_ap['Apple Music'] = enllac
+        d['fonts'] = fonts_ap
+        d['ap_ident'] = AVUI
+        d.pop('cv_font', None)
+        auto = set(d.get('auto') or [])
+        if not d.get('any') and str(alb.get('releaseDate') or '')[:4].isdigit():
+            d['any'] = str(alb['releaseDate'])[:4]; auto.add('any')
+        if not d.get('genere') and alb.get('primaryGenreName'):
+            d['genere'] = alb['primaryGenreName']; auto.add('genere')
+        d['auto'] = sorted(auto)
+    url = alb.get('artworkUrl100') or ''
+    if d.get('caratula') or not url:
         return False
     b = fonts.descarrega(re.sub(r'/\d+x\d+(bb)?\.(jpg|png)$', r'/600x600bb.jpg', url))
     if not (b and b[:3] == b'\xff\xd8\xff'):
@@ -3506,12 +3606,9 @@ def caratula_apple(d, nom_art, titol, comprova=False):
         f.write(b)
     d['caratula'] = True
     d['cv'] = int(time.time())
-    if comprova:
-        d['cv_font'] = alb.get('collectionViewUrl', '').split('?')[0]
-        return True
-    fonts_ap = dict(d.get('fonts') or {})
-    fonts_ap.setdefault('Apple Music', alb.get('collectionViewUrl', '').split('?')[0])
-    d['fonts'] = fonts_ap
+    if not comprova:
+        fonts_ap.setdefault('Apple Music', enllac)
+        d['fonts'] = fonts_ap
     return True
 
 
@@ -3750,6 +3847,20 @@ def revisa_versions(n=100):
     return len(resultat)
 
 
+def cua_guionet(titols, nom_art):
+    """Reparació (07/12/2026): grups amb un guionet al nom («Lo-Pro»). Abans el programa partia «Lo-Pro - Battle Song»
+    pel guionet i deixava el tema «Pro - Battle Song». Si la majoria dels temes (60 %) comencen amb el tros del nom
+    del grup que va després del guionet seguit de « - », se'n treu. Torna els títols (iguals si no hi ha res a fer)."""
+    m = re.search(r'\w[-–—](\w[^-–—]*)$', str(nom_art or '').strip())
+    if not m or not titols:
+        return list(titols)
+    rx = re.compile(r'^' + re.escape(m.group(1).strip()) + r'\s+[-–—]\s+(\S.*)$', re.I)
+    plens = [t for t in titols if str(t).strip()]
+    if len(plens) < 2 or sum(1 for t in plens if rx.match(str(t).strip())) < max(2, 0.6 * len(plens)):
+        return list(titols)
+    return [rx.match(str(t).strip()).group(1) if rx.match(str(t).strip()) else t for t in titols]
+
+
 def neteja_temes_fitxa(d, nom_art, ruta=None):
     """Temes de la fitxa trets dels noms dels arxius amb el nom del grup davant («Dozer - Rising»): passen al títol net
     (`comu.neteja_titols_temes()`) i la carpeta es torna a formatar perquè els arxius es diguin igual. Només si els temes
@@ -3760,6 +3871,8 @@ def neteja_temes_fitxa(d, nom_art, ruta=None):
         return False
     titols = [t[1] if len(t) > 1 else '' for t in temes]
     nets = comu.neteja_titols_temes(titols, nom_art, d.get('titol', ''))
+    if nets == titols:
+        nets = cua_guionet(titols, nom_art)
     if nets == titols:
         return False
     meus = d.get('nas_t') != firma_temes(temes)
@@ -4271,6 +4384,10 @@ def main():
             reintenta_fallats()
         except Exception as e:
             log(f'Fonts que no responien: error {e!r}')
+        try:
+            repara_guionet()
+        except Exception as e:
+            log(f'Grups amb guionet al nom: error {e!r}')
         fets = 0
         if a.mode == 'disc' and a.id:
             try:
