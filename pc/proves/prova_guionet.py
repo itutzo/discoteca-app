@@ -40,5 +40,15 @@ comprova(C.cua_guionet(['Pro - Battle Song', 'Pro - Bow Down', 'Pro - Dig In'], 
 comprova(C.cua_guionet(['Pro - Battle Song', 'Dig In', 'Farewell'], 'Lo-Pro') == ['Pro - Battle Song', 'Dig In', 'Farewell'],
          'reparació: només si la majoria de temes ho porten')
 comprova(C.cua_guionet(['Back In Black', 'Hells Bells'], 'AC/DC') == ['Back In Black', 'Hells Bells'], 'sense guionet: res')
+# reparació de les fitxes ja creades amb l'artista partit («Lo - 2003 - Lo-Pro»): es tornen a completar
+comu.desa('artistes.json', {'1': 'Lo', '2': 'Dozer'})
+comu.desa('discs.json', [
+    {'id': 'nas1', 'artista': '1', 'titol': 'Lo-Pro', 'carpeta': 'Lo - 2003 - Lo-Pro', 'auto': ['titol'],
+     'fonts': {'Discogs': 'https://www.discogs.com/release/1332040-Lo-Pro-Lo-Pro'}},
+    {'id': 'nas2', 'artista': '2', 'titol': 'Call It Conspiracy', 'carpeta': 'Dozer - 2003 - Call It Conspiracy',
+     'auto': ['titol'], 'fonts': {'Discogs': 'https://www.discogs.com/release/5-Dozer-Call-It-Conspiracy'}}])
+C.repara_guionet()
+R = {d['id']: d for d in comu.llegeix('discs.json', [])}
+comprova(R['nas1'].get('reintenta') and not R['nas2'].get('reintenta'), 'reparació: «Lo - 2003 - Lo-Pro» es torna a completar; un disc normal no')
 print('\nTot correcte' if not mal else f'\n{mal} comprovacions han fallat: NO s\'ha d\'instal·lar')
 sys.exit(1 if mal else 0)

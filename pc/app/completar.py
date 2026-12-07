@@ -2364,6 +2364,37 @@ def marca_dobles():
     log(f'Discos dobles: {n} discos es tornaran a completar per saber de quin CD és cada tema')
 
 
+def repara_guionet():
+    """Un sol cop (07/12/2026, cas «Lo - 2003 - Lo-Pro»): fitxes de carpetes noves on el programa havia partit pel
+    guionet el nom d'un grup que en porta («Lo-Pro» -> artista «Lo»). Sense consultar res: només els discos amb Discogs
+    on l'enllaç de Discogs no diu «Artista-Títol» de la fitxa i la carpeta porta l'artista de la fitxa enganxat a un
+    guionet («Lo-P…»). Es tornen a completar (`reintenta`) i la regla de `completa()` hi posa l'artista de Discogs."""
+    fetes = llegeix('migracions.json', {})
+    if fetes.get('repara_guionet'):
+        return
+    with comu.BLOC:
+        discs = llegeix('discs.json', [])
+        artistes = llegeix('artistes.json', {})
+        n = 0
+        for d in discs:
+            dg = (d.get('fonts') or {}).get('Discogs') or ''
+            art = artistes.get(str(d.get('artista')), '')
+            m = re.search(r'/release/\d+-([^/?#]+)', dg)
+            if not (m and art and str(d.get('id', '')).startswith('nas') and 'titol' in (d.get('auto') or [])):
+                continue
+            slug = N(m.group(1))
+            if slug == N(art + ' ' + d.get('titol', '')) or not slug.startswith(N(art)):
+                continue
+            if re.search(r'(?<!\w)' + re.escape(art) + r'[-–—]\w', d.get('carpeta') or '', re.I):
+                d['reintenta'] = True
+                n += 1
+        if n:
+            desa('discs.json', discs)
+    fetes['repara_guionet'] = AVUI
+    desa('migracions.json', fetes)
+    log(f'Grups amb guionet al nom: {n} discos es tornaran a completar per arreglar-ne l\'artista')
+
+
 def reintenta_fallats():
     """Un sol cop (07/12/2026): els discos completats des de l'1/12 sense MusicBrainz i amb dades que falten
     (caràtula, compositors o intèrprets) es tornen a completar. Aquells dies MusicBrainz deia 503 sovint i el programa
@@ -4353,6 +4384,10 @@ def main():
             reintenta_fallats()
         except Exception as e:
             log(f'Fonts que no responien: error {e!r}')
+        try:
+            repara_guionet()
+        except Exception as e:
+            log(f'Grups amb guionet al nom: error {e!r}')
         fets = 0
         if a.mode == 'disc' and a.id:
             try:
