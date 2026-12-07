@@ -776,7 +776,7 @@ function renderSheet(){
   <div class="body">
     ${d.revisar?'<div class="notice">Completat automàticament: revisa-ho quan puguis. Si tot és correcte, edita i desa per treure aquest avís.</div>':''}
     ${d.estat==='pendent'?'<div class="notice">Pendent de completar: el procés automàtic hi afegirà les dades que falten.</div>':''}
-    ${(()=>{ const f = faltaDades(d); return f.length ? `<div class="notice">Hi falta: ${esc(f.join(', '))}. Les fonts automàtiques no ho tenen; es pot omplir a mà amb «Edita».</div>` : ''; })()}
+    ${(()=>{ const f = faltaDades(d); if(!f.length) return ''; const ff = (d.font_fallada||[]).join(', '); return ff ? `<div class="notice">Hi falta: ${esc(f.join(', '))}. A l'última passada no ${(d.font_fallada||[]).length>1?'han':'ha'} respost: ${esc(ff)}. Es tornarà a provar sol a la passada següent; no cal prémer «Completa aquest disc».</div>` : `<div class="notice">Hi falta: ${esc(f.join(', '))}. Les fonts automàtiques no ho tenen; es pot omplir a mà amb «Edita».</div>`; })()}
     ${anyDiferent(d)?`<div class="notice">L'any de la fitxa (${esc(String(d.any).slice(0,4))}) no és el de l'original (${esc(anyOriginal(d))}, segons ${d.versio?.orig?'Discogs':'el nom de la carpeta'}). Si és un error, corregeix-lo amb «Edita»; el programa no el canvia sol.</div>`:''}
     ${d.falten?.length?`<div class="notice">A la carpeta hi falten ${d.falten.length} ${d.falten.length===1?'tema':'temes'} respecte al disc de Discogs: ${esc(d.falten.join(', '))}.</div>`:''}
     ${d.auto?.length?`<div class="notice">Dades omplertes automàticament, per revisar: ${esc(d.auto.map(k=>LABELS[k]||k).join(', '))}.</div>`:''}
