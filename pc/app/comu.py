@@ -84,7 +84,27 @@ def llegeix(nom, defecte):
     if not os.path.exists(p):
         return defecte
     with open(p, encoding='utf-8') as f:
-        return json.load(f)
+        t = f.read()
+    try:
+        return json.loads(t)
+    except json.JSONDecodeError as e:
+        # arxiu amb un tros repetit al final (07/12/2026: la pàgina i «Completa aquest disc» van escriure alhora i
+        # discs.json va quedar amb 60 lletres de més; tota la Discoteca donava «Error: Extra data»). Si el principi
+        # és un arxiu sencer i el que sobra és curt, es fa servir el principi, es desa una còpia de l'espatllat i
+        # s'arregla. Qualsevol altre error es diu, com sempre.
+        if e.msg != 'Extra data' or len(t) - e.pos > 100000:
+            raise
+        dades = json.JSONDecoder().raw_decode(t)[0]
+        try:
+            os.makedirs(COPIES, exist_ok=True)
+            with open(os.path.join(COPIES, f'{nom[:-5]}-espatllat-{datetime.datetime.now():%Y-%m-%d-%H%M%S}.json'),
+                      'w', encoding='utf-8', newline='') as f:
+                f.write(t)
+            log(f'AVÍS: {nom} tenia {len(t) - e.pos} lletres de més al final; arreglat (còpia a dades\\copies)')
+            desa(nom, dades)
+        except Exception:
+            pass
+        return dades
 
 
 def desa(nom, dades):
@@ -100,9 +120,12 @@ def desa(nom, dades):
                     netejar_copies()
                 except OSError:
                     pass
-        tmp = p + '.tmp'
+        # un arxiu temporal per a cada procés: la pàgina (servidor.py) i completar.py són processos diferents i, amb
+        # el mateix nom, si desaven alhora barrejaven el contingut (07/12/2026)
+        tmp = f'{p}.{os.getpid()}.tmp'
+        text = json.dumps(dades, ensure_ascii=False, separators=(',', ':'))
         with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(dades, f, ensure_ascii=False, separators=(',', ':'))
+            f.write(text)
         # Dropbox o l'antivirus poden tenir l'arxiu obert uns segons: ho tornem a provar
         for intent in range(20):
             try:
@@ -112,7 +135,7 @@ def desa(nom, dades):
                 time.sleep(0.5 + intent * 0.5)
         # últim recurs: escriure-hi directament
         with open(p, 'w', encoding='utf-8') as f:
-            json.dump(dades, f, ensure_ascii=False, separators=(',', ':'))
+            f.write(text)
         try:
             os.remove(tmp)
         except OSError:
