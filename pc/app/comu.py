@@ -107,6 +107,78 @@ def llegeix(nom, defecte):
         return dades
 
 
+# ---- MusicBrainz compartit entre processos (07/12/2026) ----
+# La pàgina (servidor.py) i les tasques (completar.py) són processos diferents i cadascun portava el seu ritme d'una
+# consulta per segon: si treballaven alhora (la tasca de les 14:30 i «Completa aquest disc»), MusicBrainz rebia el
+# doble i deia 503 a tot. Ara el torn i la pausa es comparteixen amb un arxiu petit fora de Dropbox.
+MB_ESTAT = os.path.join(CONFIG_DIR, 'musicbrainz.json')
+MB_RITME = 1.1          # segons entre consultes (MusicBrainz demana com a màxim una per segon)
+MB_PAUSA = 300          # després d'un 503, 5 minuts sense consultar-hi (cap procés)
+
+
+def _mb_estat():
+    try:
+        with open(MB_ESTAT, encoding='utf-8') as f:
+            j = json.load(f)
+        return j if isinstance(j, dict) else {}
+    except Exception:
+        return {}
+
+
+def _mb_desa(j):
+    try:
+        t = f'{MB_ESTAT}.{os.getpid()}.tmp'
+        with open(t, 'w', encoding='utf-8') as f:
+            json.dump(j, f)
+        os.replace(t, MB_ESTAT)
+    except Exception:
+        pass
+
+
+def mb_torn():
+    """Espera el torn per fer una consulta a MusicBrainz (ritme compartit per tots els processos de la Discoteca).
+    Un arxiu de bloqueig (creat en exclusiva) fa que dos processos no agafin el mateix torn; si un procés es tanca
+    a mig torn, el bloqueig caduca sol als 5 segons."""
+    bloc = MB_ESTAT + '.bloc'
+    for _ in range(100):
+        try:
+            fd = os.open(bloc, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(bloc) > 5:
+                    os.remove(bloc)
+            except OSError:
+                pass
+            time.sleep(0.1)
+            continue
+        except OSError:
+            break                       # sense accés a l'arxiu: es fa servir només el ritme propi del procés
+        try:
+            j = _mb_estat()
+            espera = MB_RITME - (time.time() - float(j.get('ultim') or 0))
+            if espera > 0:
+                time.sleep(min(espera, MB_RITME))
+            j['ultim'] = time.time()
+            _mb_desa(j)
+            return
+        finally:
+            os.close(fd)
+            try:
+                os.remove(bloc)
+            except OSError:
+                pass
+
+
+def mb_caigut(marca=False):
+    """Segons de pausa que queden després d'un 503 de MusicBrainz (0 si no n'hi ha). Amb marca=True, n'apunta un ara."""
+    j = _mb_estat()
+    if marca:
+        j['caigut'] = time.time()
+        _mb_desa(j)
+        return MB_PAUSA
+    return max(0.0, MB_PAUSA - (time.time() - float(j.get('caigut') or 0)))
+
+
 def desa(nom, dades):
     """Escriu de manera atòmica i guarda una còpia diària."""
     with BLOC:
@@ -458,7 +530,9 @@ def sense_parentesi(s):
 _NUM_INICI = re.compile(r'^[\(\[]?\d{1,3}(?:[-.]\d{1,3})?[\)\]]?(?:\s*[-–—.]\s*|\s+)(?=\S)')
 _PREFIXOS = (('claudators', re.compile(r'^\[([^\]]+)\]\s*(\S.*)$')),
              ('guio', re.compile(r'^(.+?)\s+[-–—]\s+(\S.*)$')),
-             ('guio_junt', re.compile(r'^([^-–—]+?)\s*[-–—]\s*(\S.*)$')))
+             # el guionet enganxat («Dozer-Rising») només fa de separador si després no n'hi ha cap amb espais: a
+             # «Lo-Pro - Battle Song» el guionet és del nom del grup (07/12/2026)
+             ('guio_junt', re.compile(r'^([^-–—]+?)(?:\s+[-–—]\s*|\s*[-–—]\s+|[-–—](?!.*\s[-–—]\s))(\S.*)$')))
 
 
 def sep_guions_baixos(nom):

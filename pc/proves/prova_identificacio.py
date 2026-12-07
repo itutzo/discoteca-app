@@ -118,6 +118,9 @@ CASOS = [
     # 05/12/2026: codi de MusicBrainz al nom de la carpeta i arxius «Sponge_Recuerda Tu Muerte_01_Beef Relief»
     ('Recuerda Tu Muerte (df9ee6b2-c437-445a-8302-c8d2faf1fe45)', 'Recuerda Tu Muerte (df9ee6b2-c437-445a-8302-c8d2faf1fe45)',
      'Sponge', 'Recuerda Tu Muerte'),
+    # 07/12/2026: grup amb un guionet al nom; abans quedava «Lo - 2003 - Lo-Pro» i els temes «Pro - Battle Song»
+    ('Lo-Pro', 'Lo - 2003 - Lo-Pro', 'Lo-Pro', 'Lo-Pro'),
+    ('Lo-Pro - Disintegration Effect (2013)', 'Lo-Pro - 2013 - Disintegration Effect', 'Lo-Pro', 'Disintegration Effect'),
 ]
 
 
