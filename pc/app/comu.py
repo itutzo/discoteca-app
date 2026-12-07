@@ -198,20 +198,24 @@ def desa(nom, dades):
         text = json.dumps(dades, ensure_ascii=False, separators=(',', ':'))
         with open(tmp, 'w', encoding='utf-8') as f:
             f.write(text)
-        # Dropbox o l'antivirus poden tenir l'arxiu obert uns segons: ho tornem a provar
-        for intent in range(20):
+        # Dropbox, l'antivirus o l'altre procés (la pàgina llegint) poden tenir l'arxiu obert un moment: ho tornem a
+        # provar sovint (esperes curtes: el forat per canviar l'arxiu sol ser curt) durant 3 minuts com a molt. Mai
+        # s'hi escriu directament: si algú el llegís a mitges veuria un arxiu trencat (07/12/2026, prova_desa al PC).
+        # Si no hi ha manera, es diu l'error i l'arxiu es queda com estava (la desada següent ho tornarà a provar).
+        limit, espera = time.time() + 180, 0.05
+        while True:
             try:
                 os.replace(tmp, p)
                 return
             except PermissionError:
-                time.sleep(0.5 + intent * 0.5)
-        # últim recurs: escriure-hi directament
-        with open(p, 'w', encoding='utf-8') as f:
-            f.write(text)
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
+                if time.time() > limit:
+                    try:
+                        os.remove(tmp)
+                    except OSError:
+                        pass
+                    raise
+                time.sleep(espera)
+                espera = min(espera * 1.5, 1.0)
 
 
 def netejar_copies(guardar=30):

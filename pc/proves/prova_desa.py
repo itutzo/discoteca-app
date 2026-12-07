@@ -32,7 +32,8 @@ bons = True
 while any(p.poll() is None for p in ps):
     try:
         with open(os.path.join(tmp, 'discs.json'), encoding='utf-8') as f:
-            json.loads(f.read())
+            text = f.read()
+        json.loads(text)                    # com comu.llegeix(): primer es llegeix i es tanca, després s'interpreta
     except (FileNotFoundError, PermissionError):
         pass
     except ValueError:
