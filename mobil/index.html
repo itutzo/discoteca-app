@@ -176,29 +176,32 @@ fieldset.sups input{width:auto}
 .esfera{position:fixed;inset:0;z-index:25;background:var(--bg);display:flex;flex-direction:column}
 .esf-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:calc(8px + env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) 8px max(12px,env(safe-area-inset-left,0px));background:var(--surface);border-bottom:1px solid var(--line)}
 .esf-bar .brand{font-size:22px}
-.esf-bar input{flex:1 1 160px;min-width:0;border:0;background:var(--sunk);border-radius:var(--r);padding:8px 12px;outline:none}
+.esf-bar input{flex:1 1 160px;min-width:0;border:0;background:var(--sunk);border-radius:var(--r);padding:8px 12px;outline:none;font-size:16px}
+.esf-bar .chip{font-size:14px}
 .esf-filtres{display:flex;gap:8px;flex-wrap:wrap;flex-basis:100%}
-.esf-filtres select{border:1px solid var(--line);background:var(--surface);border-radius:var(--r);padding:5px 8px;max-width:100%;min-width:0;flex:0 1 auto}
+.esf-filtres select{border:1px solid var(--line);background:var(--surface);border-radius:var(--r);padding:6px 10px;font-size:16px;max-width:100%;min-width:0;flex:0 1 auto}
 #esfCv{flex:1;min-height:0;width:100%;touch-action:none;cursor:grab;display:block}
-.esf-peu{position:absolute;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));font:12px/1.6 var(--f-mono);color:var(--muted);pointer-events:none;max-width:calc(100% - 24px)}
+.esf-peu{position:absolute;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));font:14px/1.6 var(--f-mono);color:var(--muted);pointer-events:none;max-width:calc(100% - 24px)}
 .esf-lg i{display:inline-block;width:18px;height:0;border-top:1px solid var(--muted);vertical-align:middle;margin:0 4px 0 10px}
 .esf-lg i.w1{opacity:.6}.esf-lg i.w2{border-top:2px solid var(--warn)}.esf-lg i.w3{border-top:3px solid var(--accent)}.esf-lg i.wr{border-top:1px dashed var(--muted)}
 .esf-lg i:first-child{margin-left:0}
 .esf-ajuda{display:block}
 .esf-info{position:absolute;right:max(12px,env(safe-area-inset-right,0px));top:76px;bottom:calc(12px + env(safe-area-inset-bottom,0px));width:min(360px,calc(100% - 24px));overflow-y:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;box-shadow:0 8px 30px rgb(0 0 0 / .25)}
-.esf-info h3{margin:0 28px 4px 0;font-family:var(--f-display);font-size:24px;text-transform:uppercase;line-height:1.05}
+.esf-info{font-size:17px}.esf-info .who2{font-size:15px}
+.esf-info h3{margin:0 28px 4px 0;font-family:var(--f-display);font-size:28px;text-transform:uppercase;line-height:1.05}
 .esf-info .esf-x{position:absolute;right:6px;top:6px;font-size:20px;padding:2px 10px}
 .esf-l{list-style:none;padding:0;margin:8px 0 0}.esf-l li{padding:6px 0;border-top:1px solid var(--line)}
-.esf-w{display:inline-block;min-width:20px;text-align:center;border-radius:999px;font:600 11px/18px var(--f-mono);background:var(--sunk)}
+.esf-w{display:inline-block;min-width:24px;text-align:center;border-radius:999px;font:600 13px/22px var(--f-mono);background:var(--sunk)}
 .esf-w.w2{background:var(--warn);color:var(--bg)}.esf-w.w3{background:var(--accent);color:var(--accent-fg)}
 @media (max-width:700px){
   .esf-bar .brand{display:none}
   .esf-info{top:auto;left:max(8px,env(safe-area-inset-left,0px));right:max(8px,env(safe-area-inset-right,0px));width:auto;max-height:46%;bottom:calc(8px + env(safe-area-inset-bottom,0px))}
   .esf-ajuda{display:none}
   .esf-bar{gap:8px}
-  .esf-filtres select{flex:1 1 30%;font-size:13px}
-  .esf-bar .chip{font-size:11px;padding:3px 9px;letter-spacing:.03em}
+  .esf-filtres select{flex:1 1 30%;font-size:15px;padding:6px 6px}
+  .esf-bar .chip{font-size:12px;padding:4px 9px;letter-spacing:0}
   .esf-lg i{width:12px;margin-left:6px}
+  .esf-peu{font-size:13px}
 }
 </style>
 
@@ -1537,10 +1540,10 @@ function esfDibuixa(){
     if(i === sel || i === esf.hov){ ctx.globalAlpha = 1; ctx.lineWidth = 2*dpr; ctx.strokeStyle = C.accent; ctx.beginPath(); ctx.arc(P[4*i], P[4*i+1], r + 3*dpr, 0, 6.2832); ctx.stroke(); }
   }
   // noms: la seleccionada i les seves unions, la que hi ha sota el ratolí i les més connectades de davant
-  ctx.globalAlpha = 1; ctx.font = `${11*dpr}px ${getComputedStyle(document.body).fontFamily}`; ctx.textBaseline = 'middle';
+  ctx.globalAlpha = 1; ctx.font = `${14*dpr}px ${getComputedStyle(document.body).fontFamily}`; ctx.textBaseline = 'middle';
   const ocup = [], posa = (i, fort) => {
     const x = N[i]; if((x.rec && !esf.recs) || !esfVeu(i)) return;
-    const w = ctx.measureText(x.nom).width, px = P[4*i] + 7*dpr, py = P[4*i+1], h = 13*dpr;
+    const w = ctx.measureText(x.nom).width, px = P[4*i] + 8*dpr, py = P[4*i+1], h = 18*dpr;
     if(!fort && ocup.some(o => px < o[2] && px + w > o[0] && py - h/2 < o[3] && py + h/2 > o[1])) return;
     ocup.push([px, py - h/2, px + w, py + h/2]);
     ctx.globalAlpha = fort ? 1 : 0.85; ctx.fillStyle = C.bg; ctx.fillRect(px - 2*dpr, py - h/2, w + 4*dpr, h);
@@ -1653,7 +1656,7 @@ function obreEsfera(){
         </div>
         <div class="esf-filtres">
           <select id="esfEstil" aria-label="Estil"></select>
-          <select id="esfNota" aria-label="Nota mínima"><option value="">Qualsevol nota</option><option value="9">9 o més</option><option value="8">8 o més</option><option value="7">7 o més</option></select>
+          <select id="esfNota" aria-label="Nota mínima"><option value="">Nota (totes)</option><option value="9">9 o més</option><option value="8">8 o més</option><option value="7">7 o més</option></select>
           <select id="esfDec" aria-label="Època"></select>
         </div>
       </div>
@@ -1705,9 +1708,9 @@ function obreEsfera(){
     window.addEventListener('resize', () => { if(esf.on) esfMida(); });
   }
   // opcions dels filtres: els estils del catàleg (els mateixos del desplegable principal) i les dècades que tens
-  const se = $('#esfEstil'), ve = se.value; se.innerHTML = $('#fEstil').innerHTML; se.options[0].textContent = 'Tots els estils'; se.value = ve;
+  const se = $('#esfEstil'), ve = se.value; se.innerHTML = $('#fEstil').innerHTML; se.options[0].textContent = 'Estil (tots)'; se.value = ve;
   const sd = $('#esfDec'), vd = sd.value, decs = [...new Set(discs.map(d => +d.any > 1900 ? Math.floor(+d.any/10)*10 : 0).filter(Boolean))].sort();
-  sd.innerHTML = '<option value="">Totes les èpoques</option>' + decs.map(d => `<option value="${d}">Anys ${d}</option>`).join(''); sd.value = vd;
+  sd.innerHTML = '<option value="">Època (totes)</option>' + decs.map(d => `<option value="${d}">Anys ${d}</option>`).join(''); sd.value = vd;
   ov.hidden = false; esf.on = true; document.body.style.overflow = 'hidden';
   esfColors(); esfMida();
   if(!esf.N.length || esf.vistos !== discs.length){ esf.vistos = discs.length; esfConstrueix(); }
