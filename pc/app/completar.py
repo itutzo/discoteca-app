@@ -1905,12 +1905,15 @@ def completa(d, artistes, estils_meus):
         if provades and not d.get('caratula'):
             fallades.add('caràtula')        # la font en té, però la descàrrega ha fallat
     # si cap font no en té (Discogs sense imatges, Cover Art Archive buit), la portada d'Apple Music (05/12/2026)
-    if not d.get('caratula') and (fonts_d or d.get('fonts')) and nom_art and titol \
-            and not cancons_soltes(nom_art, titol):
+    # i també si el disc no és a cap font (ni Discogs ni MusicBrainz) però sí a Apple Music: llavors, a més del mateix
+    # artista i títol, ha de tenir el mateix any i el mateix nombre de temes (07/12/2026, Wiser Time «All Fired Up»)
+    if not d.get('caratula') and nom_art and titol and not cancons_soltes(nom_art, titol):
+        trobat = bool(fonts_d or d.get('fonts'))
         try:
-            if caratula_apple(d, nom_art, titol):
+            if caratula_apple(d, nom_art, titol, comprova=not trobat):
                 auto.add('caratula'); canvis.append('caratula')
-                fonts_d.setdefault('Apple Music', d['fonts'].get('Apple Music'))
+                if trobat:
+                    fonts_d.setdefault('Apple Music', d['fonts'].get('Apple Music'))
         except Exception as e:
             log(f'  Caràtula d\'Apple Music: error {e!r}')
             fallades.add('Apple Music')
@@ -3473,14 +3476,28 @@ def marca_falten(d, temes_dg):
     return falten
 
 
-def caratula_apple(d, nom_art, titol):
+def apple_encaixa(d, alb):
+    """Per a un disc que no és a Discogs ni a MusicBrainz: el d'Apple Music només val si és del mateix any (si la
+    fitxa en té) i té el mateix nombre de temes que la fitxa (un de diferència com a molt; si la fitxa en té)."""
+    any_d, any_a = str(d.get('any') or '')[:4], str(alb.get('releaseDate') or '')[:4]
+    if any_d and any_a and any_d != any_a:
+        return False
+    n = len(d.get('temes') or [])
+    if n and alb.get('trackCount') and abs(int(alb['trackCount']) - n) > 1:
+        return False
+    return bool((any_d and any_a) or (n and alb.get('trackCount')))
+
+
+def caratula_apple(d, nom_art, titol, comprova=False):
     """La portada del disc a Apple Music (iTunes Search API, el mateix artista i un títol molt semblant), quan cap
-    altra font no en té. Desa la data de l'intent (`cv_ap`) per no repetir-lo cada dia. Torna True si l'ha posada."""
+    altra font no en té. Desa la data de l'intent (`cv_ap`) per no repetir-lo cada dia. Torna True si l'ha posada.
+    Amb `comprova` (disc que no és a cap altra font) també han d'encaixar l'any i el nombre de temes, i Apple Music
+    no s'apunta com a font del disc (camp `cv_font`): el disc continua com a no reconegut i es torna a buscar."""
     import so
     d['cv_ap'] = AVUI
-    alb, _ = so.busca_album(nom_art, titol)
+    alb, _ = so.busca_album(comu.nom_net(nom_art, artista=True, the_davant=True)[0] if comprova else nom_art, titol)
     url = (alb or {}).get('artworkUrl100') or ''
-    if not url:
+    if not url or (comprova and not apple_encaixa(d, alb)):
         return False
     b = fonts.descarrega(re.sub(r'/\d+x\d+(bb)?\.(jpg|png)$', r'/600x600bb.jpg', url))
     if not (b and b[:3] == b'\xff\xd8\xff'):
@@ -3489,6 +3506,9 @@ def caratula_apple(d, nom_art, titol):
         f.write(b)
     d['caratula'] = True
     d['cv'] = int(time.time())
+    if comprova:
+        d['cv_font'] = alb.get('collectionViewUrl', '').split('?')[0]
+        return True
     fonts_ap = dict(d.get('fonts') or {})
     fonts_ap.setdefault('Apple Music', alb.get('collectionViewUrl', '').split('?')[0])
     d['fonts'] = fonts_ap
@@ -3502,16 +3522,16 @@ def revisa_caratules(n=100):
         discs = llegeix('discs.json', [])
         artistes = llegeix('artistes.json', {})
     limit = (datetime.date.today() - datetime.timedelta(days=90)).isoformat()
-    cua = [d for d in discs if not d.get('caratula') and d.get('fonts') and d.get('titol')
+    cua = [d for d in discs if not d.get('caratula') and d.get('titol') and d.get('artista')
            and (d.get('cv_ap') or '') < limit
            and not cancons_soltes(artistes.get(str(d.get('artista')), ''), d.get('titol', ''))][:n]
     if not cua:
         return 0
     fets = {}
     for d in cua:
-        x = {'id': d['id'], 'fonts': d.get('fonts')}
+        x = {'id': d['id'], 'fonts': d.get('fonts'), 'any': d.get('any'), 'temes': d.get('temes')}
         try:
-            ok = caratula_apple(x, artistes.get(str(d.get('artista')), ''), d.get('titol', ''))
+            ok = caratula_apple(x, artistes.get(str(d.get('artista')), ''), d.get('titol', ''), comprova=not d.get('fonts'))
         except Exception as e:
             log(f'  Caràtules: error {e!r}')
             break
@@ -3524,7 +3544,11 @@ def revisa_caratules(n=100):
                 x, ok = fets[d['id']]
                 d['cv_ap'] = x['cv_ap']
                 if ok and not d.get('caratula'):
-                    d['caratula'], d['cv'], d['fonts'] = True, x['cv'], x['fonts']
+                    d['caratula'], d['cv'] = True, x['cv']
+                    if x.get('cv_font'):
+                        d['cv_font'] = x['cv_font']         # disc que no és a cap altra font: Apple Music no hi compta
+                    else:
+                        d['fonts'] = x['fonts']
                     d['auto'] = sorted(set(d.get('auto', [])) | {'caratula'})
                     posades += 1
         desa('discs.json', discs)
