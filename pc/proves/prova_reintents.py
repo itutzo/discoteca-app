@@ -58,7 +58,9 @@ C.millor_edicio = lambda temes, dg: dg
 fonts.musicbrainz = mb_fals
 fonts.descarrega = baixa_fals
 C.mb_encaixa = lambda *a, **k: True
+CARATULA_APPLE = C.caratula_apple
 C.caratula_apple = lambda d, *a: (d.__setitem__('cv_ap', C.AVUI), False)[1]
+C.caratula_apple = lambda d, *a, **k: (d.__setitem__('cv_ap', C.AVUI), False)[1]
 C.recomana = lambda *a, **k: None
 C.fonts_estil = lambda *a, **k: {}
 C.bitrate_estimat = lambda *a, **k: '320'
@@ -117,5 +119,30 @@ C.tanda('disc', 1, 'nas1')
 d1 = disc('nas1')
 comprova('MusicBrainz' in d1.get('fonts', {}) and not d1.get('font_fallada') and not d1.get('fall_n'),
          '«Completa aquest disc» quan MusicBrainz torna: tot net')
+
+# 3. Disc que no és a Discogs ni a MusicBrainz però sí a Apple Music (Wiser Time «All Fired Up», 07/12/2026): agafa la
+#    caràtula d'Apple Music només si l'any i el nombre de temes encaixen, i continua com a no reconegut (sense fonts)
+import so
+C.caratula_apple = CARATULA_APPLE
+C.DG.cerca = lambda *a, **k: None
+C.DG.cerca_per_temes = lambda *a, **k: None
+C.DG.artista_per_titol = lambda *a, **k: None
+fonts.musicbrainz = lambda a, t: None
+ALB = {'artworkUrl100': 'https://img/100x100bb.jpg', 'collectionViewUrl': 'https://music.apple.com/x?uo=4',
+       'releaseDate': '2024-05-01T00:00:00Z', 'trackCount': 4}
+so.busca_album = lambda a, t: (dict(ALB), 'es')
+estat.update(mb_cau=0, cv_cau=0)
+artistes['2'] = 'Wiser Time'
+nou = lambda id_, **k: dict({'id': id_, 'artista': '2', 'titol': 'All Fired Up', 'any': '2024', 'estat': 'pendent',
+                             'temes': T(), 'auto': ['titol'], 'carpeta': ''}, **k)
+discs = [nou('nas3'), nou('nas4', any='2019'), nou('nas5', temes=T() + T() + T())]
+comu.desa('artistes.json', artistes)
+comu.desa('discs.json', discs)
+C.tanda('pendents', 300)
+d3, d4, d5 = disc('nas3'), disc('nas4'), disc('nas5')
+comprova(d3.get('caratula') is True and d3.get('cv_font') == 'https://music.apple.com/x', 'disc només a Apple Music: caràtula posada')
+comprova(not d3.get('fonts') and d3.get('estat') == 'pendent', '... i continua com a no reconegut (es tornarà a buscar)')
+comprova(not d4.get('caratula'), 'any diferent del d\'Apple Music: no es posa la caràtula')
+comprova(not d5.get('caratula'), 'nombre de temes diferent: no es posa la caràtula')
 print('\nTot correcte' if not mal else f'\n{mal} comprovacions han fallat: NO s\'ha d\'instal·lar')
 sys.exit(1 if mal else 0)
