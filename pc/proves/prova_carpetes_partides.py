@@ -105,7 +105,7 @@ carpeta('Painted Shield - 2020 - Painted Shield', ['Painted Shield - Painted Shi
 ig = C.llegeix('ignorats.json', {}); ig['carpetes'] = ig.get('carpetes', []) + ['Painted Shield - 2020 - Painted Shield']
 C.desa('ignorats.json', ig)
 ps = {'id': 'ps', 'artista': '6', 'titol': 'Painted Shield', 'carpeta': '[2020] Painted Shield', 'fonts': f,
-      'temes': T('[2020] Painted Shield'), 'falten': ['P1', 'P2', 'P3', 'P5', 'P6', 'P7', 'P9']}
+      'temes': T('[2020] Painted Shield'), 'falten': ['P4', 'P8']}      # com a les dades reals: els de la petita
 discs.append(ps)
 mtimes = {e.name: e.stat().st_mtime for e in os.scandir(nas) if e.is_dir()}
 C.ajunta_carpetes_partides(discs, nas, mtimes, [])
@@ -125,6 +125,16 @@ comprova(os.path.isdir(os.path.join(nas, 'Junkyard - Unreleased Album')), '«Jun
 comprova(comu.neteja_titols_temes(['Marc Broussard; Bobby Schneck Jr; Terry Scott - Hallelujah, I Love Her So',
                                    'Marc Broussard; Bobby Schneck Jr; Terry Scott - Dream Lover'], 'Marc Broussard', 'SOS V')
          == ['Hallelujah, I Love Her So', 'Dream Lover'], '«Marc Broussard; músics - Tema»: es treuen el grup i els músics')
+
+# 8) un sol arxiu amb el grup davant: «11 - Ed Kowalczyk - Cornerstone»
+carpeta('Ed Kowalczyk - 2013 - The Flood And The Mercy', ['Ed Kowalczyk - The Flood And The Mercy - %02d - E%d.mp3' % (n, n) for n in range(1, 11)])
+carpeta('Ed Kowalczyk - The Flood And The Mercy 2013 320kbps CBR MP3 [VX] [P2PDL]', ['11 - Ed Kowalczyk - Cornerstone.mp3'])
+discs.append({'id': 'ek', 'artista': '8', 'titol': 'The Flood And The Mercy', 'carpeta': 'Ed Kowalczyk - 2013 - The Flood And The Mercy',
+              'fonts': f, 'temes': T('Ed Kowalczyk - 2013 - The Flood And The Mercy'), 'falten': ['Cornerstone']})
+C.desa('artistes.json', dict(C.llegeix('artistes.json', {}), **{'8': 'Ed Kowalczyk'}))
+mtimes = {e.name: e.stat().st_mtime for e in os.scandir(nas) if e.is_dir()}
+C.ajunta_carpetes_partides(discs, nas, mtimes, [])
+comprova(len(musica('Ed Kowalczyk - 2013 - The Flood And The Mercy')) == 11, 'Ed Kowalczyk: el tema 11 («Ed Kowalczyk - Cornerstone») va a la carpeta bona')
 
 # any enganxat al títol, pista entre guionets
 comprova(comu.sense_any_davant('1993 powertrippin') == ('powertrippin', '1993'), '«1993 powertrippin» -> «powertrippin» (1993)')

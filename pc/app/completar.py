@@ -1324,6 +1324,11 @@ def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
             if not tb:
                 continue
             nets_b = comu.temes_nets([t[1] for t in tb])[0]
+            # el nom del grup davant del tema, també si la carpeta només en té un («11 - Ed Kowalczyk - Cornerstone»)
+            arts_b = [a for a in {art_b, comu.nom_net(art_b, artista=True, the_davant=True)[0]} if N(a)]
+            sense_grup = lambda t: next((re.sub(r'^\s*' + re.escape(a) + r'\s*[-–—]\s*', '', t, flags=re.I)
+                                         for a in arts_b if re.match(r'^\s*' + re.escape(a) + r'\s*[-–—]\s*\S', t, re.I)), t)
+            nets_x = [sense_grup(t) for t in nets_x]
             comuns = comu.temes_coincidents(nets_x, nets_b)
             falten = b.get('falten') or []
             # còpia més petita: només si és el mateix disc pel nom (mateix artista i títol a les fitxes o el títol a
@@ -1337,7 +1342,10 @@ def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
                     or (mateix_titol and not falten and len(nums(tx)) == len(tx))):
                 trobades.append(('falten', b, 0))
             elif x is None and comuns == 0 and len(tx) > len(tb) and not (nums(tx) & nums(tb)) and falten \
-                    and all(any(comu.tema_igual(t, f) for f in falten) for t in nets_x):
+                    and (all(any(comu.tema_igual(t, f) for f in falten) for t in nets_x)
+                         or all(any(comu.tema_igual(t, f) for f in falten) for t in nets_b)):
+                # (la llista `falten` pot ser de quan la fitxa apuntava a la carpeta gran: llavors hi ha els temes
+                # de la petita)
                 # al revés: la fitxa apunta a la carpeta petita i la gran no té fitxa («[2020] Painted Shield» amb
                 # les pistes 4 i 8, i «Painted Shield - 2020 - Painted Shield» amb la resta)
                 trobades.append(('revers', b, 0))
