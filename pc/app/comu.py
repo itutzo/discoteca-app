@@ -657,7 +657,10 @@ def neteja_titols_temes(temes, artista='', titol='', numeros=True):
     for _ in range(2):          # «[Grup] Disc - Tema»: pot haver-hi dos prefixos seguits
         fet = False
         for _tipus, rx in _PREFIXOS:
-            casa = [i for i in plens if (lambda m: m and N(m.group(1)) in valids)(rx.match(out[i].strip()))]
+            # també «Marc Broussard; Bobby Schneck Jr; …; Terry Scott - Hallelujah…»: el grup i els músics
+            # separats per «;» davant del tema (08/12/2026)
+            casa = [i for i in plens if (lambda m: m and (N(m.group(1)) in valids or (
+                ';' in m.group(1) and N(m.group(1).split(';')[0]) in valids)))(rx.match(out[i].strip()))]
             if len(casa) >= minim:
                 for i in casa:
                     out[i] = rx.match(out[i].strip()).group(2).strip()

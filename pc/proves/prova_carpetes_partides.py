@@ -113,6 +113,19 @@ comprova(len(musica('Painted Shield - 2020 - Painted Shield')) == 9 and ps['carp
          and not os.path.exists(os.path.join(nas, '[2020] Painted Shield')),
          'Painted Shield: els 2 temes van a la carpeta gran i la fitxa passa a apuntar-hi')
 
+# 7) un altre disc del grup amb els mateixos temes (maquetes: «Junkyard - Unreleased Album» i «Junkyard - 1992 - Joker»)
+#    no es toca encara que tots els temes hi siguin
+carpeta('Junkyard - 1992 - Joker', ['Junkyard - Joker - %02d - J%d.mp3' % (n, n) for n in range(1, 13)])
+carpeta('Junkyard - Unreleased Album', ['%02d J%d.mp3' % (n, n) for n in range(1, 12)])
+discs.append({'id': 'j', 'artista': '7', 'titol': 'Joker', 'carpeta': 'Junkyard - 1992 - Joker', 'fonts': f, 'temes': T('Junkyard - 1992 - Joker')})
+C.desa('artistes.json', dict(C.llegeix('artistes.json', {}), **{'7': 'Junkyard'}))
+mtimes = {e.name: e.stat().st_mtime for e in os.scandir(nas) if e.is_dir()}
+C.ajunta_carpetes_partides(discs, nas, mtimes, [])
+comprova(os.path.isdir(os.path.join(nas, 'Junkyard - Unreleased Album')), '«Junkyard - Unreleased Album» (un altre disc, maquetes): no es toca')
+comprova(comu.neteja_titols_temes(['Marc Broussard; Bobby Schneck Jr; Terry Scott - Hallelujah, I Love Her So',
+                                   'Marc Broussard; Bobby Schneck Jr; Terry Scott - Dream Lover'], 'Marc Broussard', 'SOS V')
+         == ['Hallelujah, I Love Her So', 'Dream Lover'], '«Marc Broussard; músics - Tema»: es treuen el grup i els músics')
+
 # any enganxat al títol, pista entre guionets
 comprova(comu.sense_any_davant('1993 powertrippin') == ('powertrippin', '1993'), '«1993 powertrippin» -> «powertrippin» (1993)')
 comprova(comu.sense_any_davant('1999')[1] == '' and comu.sense_any_davant('1984 Revisited')[0] == 'Revisited',

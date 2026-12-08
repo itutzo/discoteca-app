@@ -1260,7 +1260,7 @@ def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
         titol_art.setdefault((str(d.get('artista')), NT(d['titol'])), []).append(d)
     # carpetes que poden ser un tros o una còpia: ignorades, de fitxes sense fonts o pendents, o del mateix disc que
     # una altra fitxa
-    noves = {c for c in ignorades if c in mtimes and c not in per_carpeta}
+    noves = {c for c in mtimes if c not in per_carpeta}          # ignorades i carpetes sense fitxa
     noves |= {d['carpeta'] for d in discs if d.get('carpeta') in mtimes and (not d.get('fonts') or d.get('estat') == 'pendent')}
     for g in titol_art.values():
         if len(g) > 1:
@@ -1326,7 +1326,11 @@ def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
             nets_b = comu.temes_nets([t[1] for t in tb])[0]
             comuns = comu.temes_coincidents(nets_x, nets_b)
             falten = b.get('falten') or []
-            if comuns == len(nets_x) and len(tb) > len(tx) and (len(nets_x) >= 3 or mateix_titol):
+            # còpia més petita: només si és el mateix disc pel nom (mateix artista i títol a les fitxes o el títol a
+            # la carpeta); uns altres discos del grup amb els mateixos temes («Junkyard - Unreleased Album», maquetes)
+            # poden ser unes altres gravacions i no es toquen
+            titol_c = len(NT(b['titol'])) >= 3 and NT(b['titol']) in NT(c)
+            if comuns == len(nets_x) and len(tb) > len(tx) and (mateix_titol or (titol_c and len(nets_x) >= 3)):
                 trobades.append(('copia', b, comuns))
             elif comuns == 0 and len(tx) < len(tb) and not (nums(tx) & nums(tb)) and (
                     (falten and all(any(comu.tema_igual(t, f) for f in falten) for t in nets_x))
