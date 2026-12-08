@@ -12,7 +12,7 @@
 Regles: només omple camps buits, mai no toca la classificació personal ni les notes,
 i marca tot el que afegeix com a «automàtic» perquè ho puguis revisar.
 """
-import argparse, datetime, json, os, re, shutil, sys, time, unicodedata
+import argparse, datetime, glob, json, os, re, shutil, sys, time, unicodedata
 from collections import Counter
 from difflib import SequenceMatcher
 
@@ -82,14 +82,25 @@ class Desador:
         self.cua = []
 
 
+def nom_minuscules(v, nom, artistes, k):
+    """Un nom tot en minúscules («almighty, the», copiat del nom de la carpeta) no és el de cap portada: si la font
+    l'escriu amb majúscules, es queda el de la font, amb «, The» al final si el d'abans el portava (09/12/2026)."""
+    # els noms amb xifres enganxades a lletres («thenewno2», «22-20s») són d'estil propi: es queden com són
+    if v == v.lower() and nom != nom.lower() and re.search(r'[a-z]', v) and not re.search(r'[a-z]\d|\d[a-z]', v):
+        artistes[k] = comu.art_carpeta(nom) if re.search(r',\s*the$', v, re.I) else nom
+        desa('artistes.json', artistes)
+
+
 def id_artista(nom, artistes):
     for k, v in artistes.items():
         if N(v) == N(nom):
+            nom_minuscules(v, nom, artistes, k)
             return k
     # el mateix grup escrit diferent («Million Dollar Reload» = «Million $ Reload»): es queda el nom que ja hi ha, que és
     # el de la portada (norma 14/11/2026); no es crea un artista nou
     for k, v in artistes.items():
         if comu.mateix_artista(v, nom):
+            nom_minuscules(v, nom, artistes, k)
             return k
     t = int(time.time() * 1000)
     while 'a' + str(t) in artistes:      # dos artistes nous en el mateix mil·lisegon
@@ -1079,7 +1090,10 @@ def guardia_carpetes(discs, arrel, mtimes, artistes, informe):
         art_nom = artistes.get(str(d.get('artista')), '')
         if m:
             # carpeta amb format: només si l'artista de la carpeta és el d'abans d'una correcció del programa
-            if not (d.get('artista_abans') and 'artista' in (d.get('auto') or [])
+            # o si l'artista de la carpeta és tot en minúscules i el de la fitxa no («jetboy - 1988 - …», 09/12/2026)
+            minusc = m.group(1) == m.group(1).lower() and art_nom != art_nom.lower() and re.search(r'[a-z]', m.group(1)) \
+                and comu.mateix_artista(m.group(1), art_nom)
+            if not minusc and not (d.get('artista_abans') and 'artista' in (d.get('auto') or [])
                     and N(comu.nom_net(m.group(1), artista=True)[0]) == N(comu.nom_net(d['artista_abans'], artista=True)[0])
                     and N(d['artista_abans']) != N(art_nom)):
                 continue
@@ -1237,6 +1251,13 @@ def nomes_apple(d):
     return not any(k in f for k in ('Discogs', 'MusicBrainz'))
 
 
+def marca_rellegeix(b):
+    """Després d'ajuntar carpetes, els temes de la fitxa es tornen a llegir dels arxius a la lectura del NAS (camp
+    `rellegeix`), si els va posar el programa i no els has canviat a mà (09/12/2026: abans es quedava la llista vella)."""
+    if 'temes' in (b.get('auto') or []) and b.get('nas_t') in (None, firma_temes(b.get('temes') or [])):
+        b['rellegeix'] = True
+
+
 def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
     """Un disc que ha arribat al NAS en dues carpetes (08/12/2026, Ignasi: la còpia des de Baixades es va tallar i
     després va passar la resta: «Mojo Monkeys - 1999 - Hang» amb les pistes 2-5, 10 i 11 i «Hang (1999)» amb la 1 i
@@ -1386,6 +1407,7 @@ def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
                 desti = a_paperera(cb)
                 registre(f'carpeta buidada\t{cb}\t-> {os.path.relpath(desti, arrel)}')
                 b['carpeta'] = c
+                marca_rellegeix(b)
                 for k in ('fmt_m', 'nas_m', 'nas_t', 'falten', 'falt_rev', 'dup_m', 'dfm_m'):
                     b.pop(k, None)
                 b['reintenta'] = True
@@ -1408,6 +1430,7 @@ def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
                     registre(f'tema que faltava\t{c}\\{f}\t-> {cb}')
                 desti = a_paperera(c)
                 registre(f'carpeta buidada\t{c}\t-> {os.path.relpath(desti, arrel)}')
+                marca_rellegeix(b)
                 for k in ('fmt_m', 'nas_m', 'nas_t', 'falten', 'falt_rev', 'dup_m', 'dfm_m'):
                     b.pop(k, None)
                 b['reintenta'] = True
@@ -2641,6 +2664,76 @@ def repara_guionet():
     fetes['repara_guionet'] = AVUI
     desa('migracions.json', fetes)
     log(f'Grups amb guionet al nom: {n} discos es tornaran a completar per arreglar-ne l\'artista')
+
+
+def rellegeix_ajuntades():
+    """Un sol cop (09/12/2026): les fitxes de les carpetes ajuntades el 08-09/12 (abans de `rellegeix`) tornen a llegir
+    els temes dels arxius. Les carpetes es treuen dels registres `duplicats_moguts_*.txt` («tema que faltava … -> C»)."""
+    fetes = llegeix('migracions.json', {})
+    if fetes.get('rellegeix_ajuntades'):
+        return
+    cs = set()
+    for f in glob.glob(os.path.join(comu.DADES, 'duplicats_moguts_*.txt')):
+        try:
+            with open(f, encoding='utf-8') as r:
+                for l in r:
+                    p = l.rstrip('\n').split('\t')
+                    if len(p) >= 4 and p[1] == 'tema que faltava' and p[3].startswith('-> '):
+                        cs.add(p[3][3:])
+        except OSError:
+            pass
+    n = 0
+    with comu.BLOC:
+        discs = llegeix('discs.json', [])
+        for d in discs:
+            if d.get('carpeta') in cs:
+                marca_rellegeix(d)
+                n += bool(d.get('rellegeix'))
+        if n:
+            desa('discs.json', discs)
+    fetes['rellegeix_ajuntades'] = AVUI
+    desa('migracions.json', fetes)
+    log(f'Carpetes ajuntades: {n} fitxes tornaran a llegir els temes dels arxius')
+
+
+def artistes_minuscules():
+    """Un sol cop (09/12/2026, «almighty, the»): els noms d'artista tot en minúscules (copiats del nom de la carpeta)
+    passen al de Discogs d'un dels seus discos, si Discogs l'escriu amb majúscules (`nom_minuscules()`); les carpetes
+    les arregla el guardià del format."""
+    fetes = llegeix('migracions.json', {})
+    if fetes.get('artistes_minuscules'):
+        return
+    discs = llegeix('discs.json', [])
+    artistes = llegeix('artistes.json', {})
+    canviats = set()
+    for k, v in list(artistes.items()):
+        if v != v.lower() or not re.search(r'[a-z]', v):
+            continue
+        for d in discs:
+            m = re.search(r'/release/(\d+)', (d.get('fonts') or {}).get('Discogs') or '')
+            if str(d.get('artista')) != k or not m:
+                continue
+            try:
+                nom = (DG.release(m.group(1)) or {}).get('artista') or ''
+            except Exception:
+                nom = ''
+            if nom and comu.mateix_artista(v, nom):
+                nom_minuscules(v, nom, artistes, k)
+                if artistes[k] != v:
+                    log(f'  Artista en minúscules: «{v}» -> «{artistes[k]}» (Discogs)')
+                    canviats.add(k)
+            break
+    n = len(canviats)
+    if n:
+        with comu.BLOC:
+            frescos = llegeix('discs.json', [])
+            for x in frescos:
+                if str(x.get('artista')) in canviats:
+                    x.pop('fmt_m', None)        # els arxius es tornen a formatar amb el nom bo
+            desa('discs.json', frescos)
+    fetes['artistes_minuscules'] = AVUI
+    desa('migracions.json', fetes)
+    log(f'Artistes en minúscules: {n} noms arreglats amb Discogs')
 
 
 def reintenta_fallats():
@@ -4336,8 +4429,12 @@ def llegeix_nas():
         # també els que es van llegir sense número de pista i ara se'n sap llegir («Sponge_Recuerda Tu Muerte_01_Beef
         # Relief», «(01) [California Breed] The Way»): una manera nova de llegir els noms val per a les fitxes velles
         baixos = any(len(t) > 1 and not str(t[0]).strip() and num_titol(str(t[1]))[0] for t in d.get('temes', []))
-        if c in mtimes and 'temes' in d.get('auto', []) and d.get('nas_t') == firma_temes(d.get('temes', [])) \
-                and (d.get('nas_m') != mtimes[c] or baixos):
+        if c in mtimes and 'temes' in d.get('auto', []) and (d.get('rellegeix') or (
+                d.get('nas_t') == firma_temes(d.get('temes', [])) and (d.get('nas_m') != mtimes[c] or baixos))):
+            if d.pop('rellegeix', None):
+                for k in ('falten', 'falt_rev'):
+                    d.pop(k, None)      # els temes que falten es tornen a calcular amb la llista nova
+                d['reintenta'] = True
             try:
                 if relleeix_temes(d, os.path.join(arrel, c), mtimes[c]):
                     relleguts.append(f"{artistes.get(str(d['artista']), '')} - {d.get('titol', '')}")
@@ -4659,6 +4756,14 @@ def main():
             repara_guionet()
         except Exception as e:
             log(f'Grups amb guionet al nom: error {e!r}')
+        try:
+            rellegeix_ajuntades()
+        except Exception as e:
+            log(f'Carpetes ajuntades: error {e!r}')
+        try:
+            artistes_minuscules()
+        except Exception as e:
+            log(f'Artistes en minúscules: error {e!r}')
         fets = 0
         if a.mode == 'disc' and a.id:
             try:
