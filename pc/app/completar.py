@@ -1335,9 +1335,11 @@ def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
             nets_b = comu.temes_nets([t[1] for t in tb])[0]
             # el nom del grup davant del tema, també si la carpeta només en té un («11 - Ed Kowalczyk - Cornerstone»)
             arts_b = [a for a in {art_b, comu.nom_net(art_b, artista=True, the_davant=True)[0]} if N(a)]
-            sense_grup = lambda t: next((re.sub(r'^\s*' + re.escape(a) + r'\s*[-–—]\s*', '', t, flags=re.I)
-                                         for a in arts_b if re.match(r'^\s*' + re.escape(a) + r'\s*[-–—]\s*\S', t, re.I)), t)
+            # i el grup amb els músics separats per «;» («Marc Broussard; …; Terry Scott - Hallelujah…»), tema per tema
+            sense_grup = lambda t: next((re.sub(r'^\s*' + re.escape(a) + r'(?:\s*;[^-–—]*)?\s*[-–—]\s*', '', t, flags=re.I)
+                                         for a in arts_b if re.match(r'^\s*' + re.escape(a) + r'(?:\s*;[^-–—]*)?\s*[-–—]\s*\S', t, re.I)), t)
             nets_x = [sense_grup(t) for t in nets_x]
+            nets_b = [sense_grup(t) for t in nets_b]
             comuns = comu.temes_coincidents(nets_x, nets_b)
             falten = b.get('falten') or []
             # còpia més petita: només si és el mateix disc pel nom (mateix artista i títol a les fitxes o el títol a

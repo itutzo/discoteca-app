@@ -35,7 +35,7 @@ carpeta('Mojo Monkeys - 1999 - Hang', bo)
 carpeta('Hang (1999)', nou)
 # 2) còpia més petita del mateix disc: «Stagger Lee» (4 dels 5 temes)
 carpeta('Marc Broussard - 2026 - SOS V', ['Marc Broussard - SOS V - %02d - %s.mp3' % (i + 1, t) for i, t in
-                                          enumerate(['Hallelujah I Love Her So', 'Dream Lover', 'Unchained Melody', 'Stagger Lee', 'Smile'])])
+                                          enumerate(['Marc Broussard; Bobby Schneck Jr; Terry Scott - Hallelujah I Love Her So', 'Dream Lover', 'Unchained Melody', 'Stagger Lee', 'Smile'])])
 carpeta('Stagger Lee', ['01 Stagger Lee.m4a', '02 Dream Lover.m4a', '03 Smile.m4a', '04 Hallelujah, I Love Her So.m4a'])
 # 3) dues carpetes que comparteixen una part dels temes: no es toquen
 carpeta('Grup - 2000 - Disc', ['Grup - Disc - 01 - Alfa.mp3', 'Grup - Disc - 02 - Beta.mp3', 'Grup - Disc - 03 - Gamma.mp3'])
@@ -57,6 +57,7 @@ discs = [
 ]
 mtimes = {e.name: e.stat().st_mtime for e in os.scandir(nas) if e.is_dir()}
 informe = []
+C.desa('artistes.json', {'1': 'Mojo Monkeys', '2': 'Marc Broussard', '3': 'Grup'})
 n = C.ajunta_carpetes_partides(discs, nas, mtimes, informe)
 pap = os.path.join(nas, f'.Paperera duplicats {C.AVUI}')
 ids = {d['id'] for d in discs}
