@@ -1229,6 +1229,100 @@ def treu_carpetes_repetides(discs, arrel, mtimes, informe):
     return canvi
 
 
+def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
+    """Un disc que ha arribat al NAS en dues carpetes (08/12/2026, Ignasi: la còpia des de Baixades es va tallar i
+    després va passar la resta: «Mojo Monkeys - 1999 - Hang» amb les pistes 2-5, 10 i 11 i «Hang (1999)» amb la 1 i
+    de la 6 a la 9). Família de casos, per a tots els discos: dues fitxes del mateix artista i el mateix títol, cada
+    una amb la seva carpeta.
+    - Si la carpeta nova només porta temes que falten a la bona (cap tema en comú, cap número de pista repetit i, si
+      la fitxa bona té la llista `falten` de Discogs, tots hi són), els arxius passen a la carpeta bona (es
+      formataran després) i la carpeta nova, ja sense música, va a «.Paperera duplicats <data>».
+    - Si tots els temes de la carpeta nova ja són a la bona (una còpia més petita del mateix disc, «Stagger Lee» amb 4
+      dels 11 temes de Marc Broussard), la carpeta nova va a la paperera.
+    - Si comparteixen una part dels temes, no es toca res i va a l'informe.
+    La fitxa de la carpeta nova s'ajunta amb la bona (només si no té nota ni notes teves). Mai s'obre cap arxiu.
+    Sense connexió amb el NAS no es crida (formata_tots). Torna quants canvis ha fet."""
+    grups = {}
+    for d in discs:
+        c = d.get('carpeta')
+        if c in mtimes and d.get('titol') and d.get('artista') and not cancons_soltes('', d.get('titol')) \
+                and N(c) not in VARIOS and (d.get('fonts') or {}):
+            grups.setdefault((str(d['artista']), NT(d['titol'])), []).append(d)
+    canvi = 0
+    paperera = os.path.join(arrel, f'.Paperera duplicats {AVUI}')
+
+    def registre(txt):
+        try:
+            with open(os.path.join(comu.DADES, f'duplicats_moguts_{AVUI}.txt'), 'a', encoding='utf-8') as r:
+                r.write(f'{datetime.datetime.now():%H:%M:%S}\t{txt}\n')
+        except OSError:
+            pass
+
+    def a_paperera(c):
+        desti = os.path.join(paperera, c)
+        os.makedirs(paperera, exist_ok=True)
+        if os.path.exists(desti):
+            desti = f'{desti} ({int(time.time())})'
+        os.rename(os.path.join(arrel, c), desti)
+        mtimes.pop(c, None)
+        return desti
+
+    for grup in grups.values():
+        if len(grup) < 2:
+            continue
+        temes = {}
+        for d in grup:
+            try:
+                temes[id(d)] = temes_de_noms(arxius_de(os.path.join(arrel, d['carpeta'])))
+            except OSError:
+                temes[id(d)] = []
+        # la bona: la que ja té el nom «Artista - Any - Títol» de la fitxa i, si no, la que té més temes
+        bona = max(grup, key=lambda d: (CARPETA.match(d['carpeta']) is not None, len(temes[id(d)])))
+        tb = temes[id(bona)]
+        nets_b = comu.temes_nets([t[1] for t in tb])[0]
+        for x in [d for d in grup if d is not bona]:
+            tx = temes[id(x)]
+            c, cb = x['carpeta'], bona['carpeta']
+            if not tx or x.get('classificacio') or x.get('notes'):
+                continue
+            nets_x = comu.temes_nets([t[1] for t in tx])[0]
+            comuns = comu.temes_coincidents(nets_x, nets_b)
+            nums = lambda ts: {(t[3], t[0]) for t in ts if t[0]}
+            try:
+                if comuns == len(nets_x) and len(tb) >= len(tx):
+                    desti = a_paperera(c)
+                    registre(f'carpeta repetida (part)\t{c}\t-> {os.path.relpath(desti, arrel)}\t(tots els temes ja són a «{cb}»)')
+                    log(f'  NAS: tots els temes de «{c}» ja són a «{cb}»: «{c}» moguda a «.Paperera duplicats {AVUI}»')
+                elif comuns == 0 and not (nums(tx) & nums(tb)) and len(nums(tx)) == len(tx) \
+                        and (not bona.get('falten') or all(any(comu.tema_igual(t, f) for f in bona['falten']) for t in nets_x)):
+                    ruta_x, ruta_b = os.path.join(arrel, c), os.path.join(arrel, cb)
+                    arx = [(sub, f) for sub, f in arxius_de(ruta_x)]
+                    if any(os.path.exists(os.path.join(ruta_b, f)) for _, f in arx):
+                        informe.append(f'Carpeta amb temes que falten sense ajuntar: «{c}» -> «{cb}» (hi ha arxius amb el mateix nom)')
+                        continue
+                    for sub, f in arx:
+                        os.rename(os.path.join(ruta_x, sub, f), os.path.join(ruta_b, f))
+                        registre(f'tema que faltava\t{c}\\{f}\t-> {cb}')
+                    desti = a_paperera(c)
+                    registre(f'carpeta buidada\t{c}\t-> {os.path.relpath(desti, arrel)}')
+                    for k in ('fmt_m', 'nas_m', 'nas_t', 'falten', 'falt_rev', 'dup_m', 'dfm_m'):
+                        bona.pop(k, None)
+                    bona['reintenta'] = True
+                    log(f'  NAS: «{c}» portava {len(arx)} temes que faltaven a «{cb}»: passats a «{cb}» i la carpeta '
+                        f'buida moguda a «.Paperera duplicats {AVUI}»')
+                else:
+                    if comuns:
+                        informe.append(f'Dues carpetes del mateix disc sense ajuntar: «{c}» i «{cb}» ({comuns} temes en comú)')
+                    continue
+            except OSError as e:
+                log(f'  NAS: ara no puc ajuntar «{c}» amb «{cb}» ({e}); s\'hi tornarà a provar')
+                continue
+            passa_estrelles(x, bona)
+            discs.remove(x)
+            canvi += 1
+    return canvi
+
+
 def escriu_informe_format(informe, arrel, mtimes, discs):
     """dades/format_nas_informe.txt: el que el guardià no ha pogut posar al format (es torna a escriure sencer)."""
     amb_fitxa = {d.get('carpeta') for d in discs}
@@ -1277,6 +1371,12 @@ def formata_tots():
             canvi += treu_carpetes_repetides(discs, arrel, mtimes, informe)
         except Exception as e:
             log(f'  NAS: error buscant carpetes repetides {e!r}')
+        # 08/12/2026: un disc arribat en dues carpetes (còpia tallada i la resta després): els temes que falten van a la
+        # carpeta bona; una còpia més petita del mateix disc, a la paperera
+        try:
+            canvi += ajunta_carpetes_partides(discs, arrel, mtimes, informe)
+        except Exception as e:
+            log(f'  NAS: error ajuntant carpetes del mateix disc {e!r}')
         # primer, els arxius repetits (el mateix tema amb dos noms): si no, la carpeta no es pot formatar
         try:
             canvi += treu_copies_arxius(discs, arrel, mtimes)
@@ -1692,6 +1792,9 @@ def completa(d, artistes, estils_meus):
             arts = [art_temes]
             if N(a_c) and N(a_c) != N(t_c) and not re.match(r'^\d{4}$', N(a_c)):
                 arts += [comu.sense_pais(a_c), comu.sense_pais(t_c)]
+            elif N(a_c) and not re.match(r'^\d{4}$', N(a_c)) and len(temes_nets or temes_crus) == 2:
+                # senzill de 2 temes en una carpeta amb només el nom del grup («Levee Walkers (2017)», 08/12/2026)
+                arts.append(a_c)
             titols = [comu.sense_parentesi(comu.sense_pais(t_c))[0]]
             if comu.sense_any_davant(titols[0])[1]:                     # «1993 powertrippin» (08/12/2026)
                 titols.append(comu.sense_any_davant(titols[0])[0])
