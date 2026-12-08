@@ -37,7 +37,7 @@ out = {'renames': renames}
 def resum(d, artistes):
     return {'artista': artistes.get(str(d.get('artista')), ''), 'titol': d.get('titol'), 'any': d.get('any'),
             'discogs': (d.get('fonts') or {}).get('Discogs'), 'mb': (d.get('fonts') or {}).get('MusicBrainz'),
-            'estat': d.get('estat'), 'carpeta': d.get('carpeta')}
+            'estat': d.get('estat'), 'carpeta': d.get('carpeta'), 'apple': (d.get('fonts') or {}).get('Apple Music')}
 
 
 if QUE in ('pendents', 'tot'):
@@ -121,6 +121,12 @@ CASOS = [
     # 07/12/2026: grup amb un guionet al nom; abans quedava «Lo - 2003 - Lo-Pro» i els temes «Pro - Battle Song»
     ('Lo-Pro', 'Lo - 2003 - Lo-Pro', 'Lo-Pro', 'Lo-Pro'),
     ('Lo-Pro - Disintegration Effect (2013)', 'Lo-Pro - 2013 - Disintegration Effect', 'Lo-Pro', 'Disintegration Effect'),
+    # 08/12/2026 («no troba aquests tres»): any enganxat al títol i disc incomplet (6 dels 12 temes); senzill de 2 temes
+    # amb arxius «pod; Levee Walkers-12-Freedom Song»; carpeta sense el grup amb 4 dels 11 temes (.m4a). El títol del
+    # senzill de Levee Walkers no es comprova (None): el que digui la font, però ha de ser de Levee Walkers.
+    ('almighty, the - 1993 powertrippin', 'almighty, the - 1993 powertrippin', 'The Almighty', "Powertrippin'"),
+    ('year P-Q', 'year P-Q', 'Levee Walkers', None),
+    ('Stagger Lee', 'Stagger Lee', 'Marc Broussard', "S.O.S. V: Songs Of The '50s"),
 ]
 
 
@@ -129,7 +135,7 @@ def carpeta_ara(ara, art, tit):
     if os.path.isdir(os.path.join(NAS, ara)):
         return ara
     for c in os.listdir(NAS):
-        if C.N(art) in C.N(c) and C.NT(tit) in C.NT(c):
+        if C.N(art) in C.N(c) and C.NT(tit or '') in C.NT(c):
             return c
     return ara
 
@@ -200,7 +206,9 @@ if QUE in ('regressio', 'tot'):
         r = resum(d, artistes)
         r['esperat'] = f'{art_ok} - {tit_ok}'
         r['segons'] = round(time.time() - t0)
-        r['ok'] = bool(r['discogs']) and C.N(r['artista']) == C.N(art_ok) and C.NT(r['titol']) == C.NT(tit_ok)
+        # trobat a Discogs o, si no hi és, identificat per Apple Music (08/12/2026)
+        r['ok'] = bool(r['discogs'] or r.get('apple')) and C.N(r['artista']) == C.N(art_ok) \
+            and (tit_ok is None or C.NT(r['titol']) == C.NT(tit_ok))
         res.append(r)
         print(('OK ' if r['ok'] else 'FALLA ') + orig + ' -> ' + f"{r['artista']} - {r['titol']} ({r['segons']} s)", flush=True)
     out['regressio'] = res

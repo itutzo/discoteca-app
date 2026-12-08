@@ -411,7 +411,7 @@ def parteix_carpeta(nom, net=True):
 
 # versió de la manera d'identificar els discos: si es canvia, tots els pendents es tornen a buscar a la passada següent
 # (sense esperar els 30 dies entre intents). 14/11/2026: país al final, parèntesis al final, artista i títol girats.
-IDENT_VERSIO = '2026-12-05b'          # 05/12/2026: identificadors (UUID) al nom de la carpeta
+IDENT_VERSIO = '2026-12-08'           # 08/12/2026: any davant del títol, discos incomplets, Apple Music pels temes
 
 # notes entre parèntesis o claudàtors amb comes al nom de l'artista d'una carpeta baixada: no són del nom del grup
 # («Grease Helmet (FIN,pre-Ajattara,Amorphis,Amoral) [glam,hard-rock]» és «Grease Helmet», 14/11/2026)
@@ -499,7 +499,7 @@ def repara_pendents(id_=None):
                 d['auto'] = sorted(set(d.get('auto', [])) | {'any'})
                 canvi = True
             if canvi or primer:
-                for k in ('no_trobat', 'proc', 'id_temes', 'art_dg'):
+                for k in ('no_trobat', 'proc', 'id_temes', 'art_dg', 'ap_temes'):
                     d.pop(k, None)
                 d['reintenta'] = True
                 canvis += 1
@@ -731,7 +731,7 @@ def identificat_per_temes(d, dg, nom_art, artistes, motiu='pels temes de la carp
         d.setdefault('titol_abans', vell_t)
         d['titol'] = tit
     d['ident_temes'] = True
-    log(f"  Reconegut {motiu} «{d.get('carpeta', '')}»: és «{art} - {d.get('titol', '')}» (Discogs)")
+    log(f"  Reconegut {motiu} «{d.get('carpeta', '')}»: és «{art} - {d.get('titol', '')}» ({'Apple Music' if 'Apple' in motiu else 'Discogs'})")
     try:
         with open(os.path.join(comu.DADES, 'titols_corregits.txt'), 'a', encoding='utf-8') as f:
             f.write(f"{AVUI}\ttemes\t{nom_art} - {vell_t}\t{art} - {d.get('titol', '')}\t{d.get('carpeta', '')}\n")
@@ -1533,7 +1533,12 @@ def variants_cerca(nom_art, titol, art_temes):
             afegeix(a, t)
     if N(a_net) != N(t_net) and not re.match(r'^\d{4}$', N(a_net)):
         afegeix(comu.sense_pais(t_net), comu.sense_pais(a_net))
-    return out[:8]
+    # 08/12/2026: l'any enganxat al principi del títol, sense guió («almighty, the - 1993 powertrippin»)
+    t_any = comu.sense_any_davant(t_net)[0]
+    if t_any != t_net:
+        for a in dict.fromkeys(x for x in (a_net, art_temes) if x):
+            afegeix(a, t_any)
+    return out[:10]
 
 
 def treu_dades_dg(d, dg, auto, fonts_d):
@@ -1688,9 +1693,12 @@ def completa(d, artistes, estils_meus):
             if N(a_c) and N(a_c) != N(t_c) and not re.match(r'^\d{4}$', N(a_c)):
                 arts += [comu.sense_pais(a_c), comu.sense_pais(t_c)]
             titols = [comu.sense_parentesi(comu.sense_pais(t_c))[0]]
+            if comu.sense_any_davant(titols[0])[1]:                     # «1993 powertrippin» (08/12/2026)
+                titols.append(comu.sense_any_davant(titols[0])[0])
             if len(arts) > 1:
                 titols.append(comu.sense_pais(a_c))
-            dg = DG.cerca_per_temes(temes_nets or [t for t in temes_crus if t], d.get('any', '') or comu.sense_parentesi(t_c)[1],
+            dg = DG.cerca_per_temes(temes_nets or [t for t in temes_crus if t],
+                                    d.get('any', '') or comu.sense_parentesi(t_c)[1] or comu.sense_any_davant(t_c)[1],
                                     titols, [a for a in dict.fromkeys(arts) if N(a)])
         except Exception as e:
             log(f'  Discogs (per temes): error {e!r}')
@@ -1927,6 +1935,27 @@ def completa(d, artistes, estils_meus):
     # Un disc que no és a cap font i que Apple Music té amb els mateixos temes queda identificat (surt de Pendents)
     ap = False
     trobat = bool(fonts_d or (d.get('fonts') or {}))
+    # 08/12/2026: disc nou del NAS que no és a Discogs ni a MusicBrainz i que la carpeta no diu de qui és («Stagger
+    # Lee», 4 temes de Marc Broussard): es busca a Apple Music pels temes. Si hi és (temes comprovats), l'artista i el
+    # títol passen als d'Apple Music i el pas següent el dona per identificat. Un cop cada 30 dies (camp ap_temes).
+    if not trobat and str(d.get('id', '')).startswith('nas') and 'titol' in auto and d.get('carpeta') \
+            and not dg_provat(d, 'ap_temes') and not cancons_soltes(nom_art, titol):
+        try:
+            import so
+            d['ap_temes'] = AVUI
+            a_c = comu.nom_net(nom_art, artista=True, the_davant=True)[0]
+            arts = [a for a in dict.fromkeys([art_temes, a_c]) if N(a) and N(a) != N(titol) and not re.match(r'^\d{4}$', N(a))]
+            alb, _ = so.busca_per_temes(temes_nets or [t for t in temes_crus if t], arts)
+            if not alb and arts:
+                alb, _ = so.busca_per_temes(temes_nets or [t for t in temes_crus if t])
+            if alb:
+                t_ap = re.sub(r'\s+-\s+(EP|Single)$', '', alb.get('collectionName') or '', flags=re.I).strip()
+                nom_art, titol = identificat_per_temes(d, {'artista': alb.get('artistName'), 'titol': t_ap}, nom_art,
+                                                       artistes, 'pels temes a Apple Music,')
+                auto |= {'artista', 'titol'}
+                canvis.append('titol')
+        except Exception as e:
+            log(f'  Apple Music (per temes): error {e!r}')
     if (not d.get('caratula') or not trobat) and nom_art and titol and not cancons_soltes(nom_art, titol):
         try:
             abans = {k: d.get(k) for k in ('any', 'genere')}
@@ -2991,7 +3020,10 @@ EXT = {'.mp3': 'mp3', '.flac': 'flac', '.m4a': 'aac', '.wma': 'wma', '.wav': 'wa
 PISTA = (re.compile(r'.*\s[-–—]\s*(\d{1,3})\s*(?:[-–—]|\.(?!\d))\s*(\S.*)$'),
          re.compile(r'^(\d{1,3})\s*(?:[-–—]|\.(?!\d))\s*(\S.*)$'),
          re.compile(r'^[\(\[](\d{1,3})[\)\]]\s*(?:[-–—.]\s*)?(\S.*)$'),      # «(01) [California Breed] The Way»
-         re.compile(r'^(?:.*\s[-–—]\s*)?(\d{1,3})\s+(\S.*)$'))
+         re.compile(r'^(?:.*\s[-–—]\s*)?(\d{1,3})\s+(\S.*)$'),
+         # «pod; Levee Walkers-12-Freedom Song»: el número entre guionets enganxats, darrere d'un nom amb espais
+         # (08/12/2026); «Blink-182-…» i «Catch-22-Live» no
+         re.compile(r'^[^\d\s][^-–—]*\s[^-–—]*[^\W\d_][-–—](\d{1,2}|0\d{2})[-–—]\s*(\S.*)$'))
 
 
 def num_titol(nom):
@@ -3564,7 +3596,9 @@ def apple_encaixa(d, alb, pais=None):
         seus = so.temes_album(alb['collectionId'], pais or 'es')
         if seus:
             iguals = len(comu.aparella_temes(meus, seus))
-            return iguals >= 3 and iguals >= 0.6 * len(meus) and iguals >= 0.6 * len(seus)
+            # disc incomplet (08/12/2026): tots els temes de la carpeta (4 o més) són al disc
+            return (iguals >= 3 and iguals >= 0.6 * len(meus) and iguals >= 0.6 * len(seus)) or \
+                (len(meus) >= 4 and iguals == len(meus))
     any_d, any_a = str(d.get('any') or '')[:4], str(alb.get('releaseDate') or '')[:4]
     n = len(d.get('temes') or [])
     return bool(any_d and any_a and any_d == any_a and n and alb.get('trackCount')

@@ -518,6 +518,18 @@ def sense_pais(s):
     return s
 
 
+def sense_any_davant(s):
+    """«1993 powertrippin» -> («powertrippin», «1993»): l'any enganxat al principi del títol, sense guió («almighty,
+    the - 1993 powertrippin», 08/12/2026). Només per buscar (una variant més, que només s'accepta si els temes
+    encaixen): hi ha discos que comencen amb un any de debò («1999», «1984 Revisited»). Si no en queden almenys 3
+    lletres, es queda igual."""
+    s = str(s or '').strip()
+    m = re.match(r'^[\(\[]?((?:19|20)\d{2})[\)\]]?\s+(\S.*)$', s)
+    if m and len(re.sub(r'[^A-Za-z]', '', m.group(2))) >= 3:
+        return m.group(2).strip(' -–—.'), m.group(1)
+    return s, ''
+
+
 def sense_parentesi(s):
     """«You, We See You Crawling (Live, 1990)» -> («You, We See You Crawling», «1990»): treu el que va entre
     parèntesis o claudàtors al final (i en torna l'any, si n'hi ha). Només per buscar."""
