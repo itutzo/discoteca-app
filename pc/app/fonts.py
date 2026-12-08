@@ -519,7 +519,9 @@ class Discogs:
         i en dona l'edició només si hi coincideix la majoria de temes (3 o més, el 60 % dels de la carpeta i el 60 %
         dels de Discogs) i cap altre disc no hi encaixa igual de bé. L'any, si n'hi ha, només serveix per triar."""
         meus = [NT(t) for t in (temes or []) if NT(t)]
-        if len(meus) < 3:
+        arts_ok = [x for x in (artista if isinstance(artista, (list, tuple)) else [artista]) if N(x)]
+        # un senzill de 2 temes només amb l'artista sabut (08/12/2026, Levee Walkers «Freedom Song»)
+        if len(meus) < 3 and not (len(meus) == 2 and arts_ok):
             return None
         any_ = str(any_ or '')[:4]
         semblant = lambda a, b: difflib.SequenceMatcher(None, a, b).ratio()
@@ -574,8 +576,15 @@ class Discogs:
                 continue
             seus = [x['titol'] for x in rel['temes'] if NT(x['titol'])]
             iguals = comu.temes_coincidents([t for t in (temes or []) if NT(t)], seus)
-            encaixa = lambda i, s: i >= 3 and i >= TEMES_IGUALS * len(meus) and i >= TEMES_IGUALS * len(s)
-            if k[0] == 'm' and not encaixa(iguals, seus):
+            # 08/12/2026, discos incomplets: una carpeta amb només una part dels temes («Powertrippin'» amb 6 dels 12,
+            # 4 dels 11 de Marc Broussard) també és el disc si TOTS els temes de la carpeta (4 o més) hi són i no és
+            # un recopilatori; i un senzill de 2 temes, si l'artista és el de la carpeta i té exactament aquests 2
+            compil = lambda r: any('compil' in str(x).lower() for x in (r.get('desc') or []) + (r.get('formats') or []))
+            sencer = lambda i, s, r: (len(meus) >= 4 and i == len(meus) and len(s) >= i and not compil(r)) or \
+                (len(meus) == 2 and i == 2 and len(s) == 2 and any(comu.mateix_artista(r.get('artista'), a) for a in arts_ok))
+            encaixa = lambda i, s, r=None: (i >= 3 and i >= TEMES_IGUALS * len(meus) and i >= TEMES_IGUALS * len(s)) \
+                or (r is not None and sencer(i, s, r))
+            if k[0] == 'm' and not encaixa(iguals, seus, rel):
                 # l'edició principal pot tenir els temes escrits d'una altra manera (amb la data al costat, The Fartz
                 # 14/11/2026): es miren les altres edicions del mateix disc que han sortit a la cerca (com a molt 2)
                 for rid in [r for r in dict.fromkeys(edicions.get(k, [])) if r != rel['id']][:2]:
@@ -584,11 +593,11 @@ class Discogs:
                         continue
                     s2 = [x['titol'] for x in r2['temes'] if NT(x['titol'])]
                     i2 = comu.temes_coincidents([t for t in (temes or []) if NT(t)], s2)
-                    if encaixa(i2, s2):
+                    if encaixa(i2, s2, r2):
                         r2['master'] = rel.get('master')
                         rel, seus, iguals = r2, s2, i2
                         break
-            if encaixa(iguals, seus):
+            if encaixa(iguals, seus, rel):
                 anys = {str((rel.get('master') or {}).get('year') or '')[:4], str(rel.get('any') or '')[:4]}
                 # el que s'assembla més en conjunt: un recopilatori amb els mateixos temes i molts més queda per sota
                 bons.append(((round(iguals / max(len(meus), len(seus)), 3), any_ in anys), rel))

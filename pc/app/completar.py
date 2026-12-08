@@ -411,7 +411,7 @@ def parteix_carpeta(nom, net=True):
 
 # versió de la manera d'identificar els discos: si es canvia, tots els pendents es tornen a buscar a la passada següent
 # (sense esperar els 30 dies entre intents). 14/11/2026: país al final, parèntesis al final, artista i títol girats.
-IDENT_VERSIO = '2026-12-05b'          # 05/12/2026: identificadors (UUID) al nom de la carpeta
+IDENT_VERSIO = '2026-12-08'           # 08/12/2026: any davant del títol, discos incomplets, Apple Music pels temes
 
 # notes entre parèntesis o claudàtors amb comes al nom de l'artista d'una carpeta baixada: no són del nom del grup
 # («Grease Helmet (FIN,pre-Ajattara,Amorphis,Amoral) [glam,hard-rock]» és «Grease Helmet», 14/11/2026)
@@ -499,7 +499,7 @@ def repara_pendents(id_=None):
                 d['auto'] = sorted(set(d.get('auto', [])) | {'any'})
                 canvi = True
             if canvi or primer:
-                for k in ('no_trobat', 'proc', 'id_temes', 'art_dg'):
+                for k in ('no_trobat', 'proc', 'id_temes', 'art_dg', 'ap_temes'):
                     d.pop(k, None)
                 d['reintenta'] = True
                 canvis += 1
@@ -731,7 +731,7 @@ def identificat_per_temes(d, dg, nom_art, artistes, motiu='pels temes de la carp
         d.setdefault('titol_abans', vell_t)
         d['titol'] = tit
     d['ident_temes'] = True
-    log(f"  Reconegut {motiu} «{d.get('carpeta', '')}»: és «{art} - {d.get('titol', '')}» (Discogs)")
+    log(f"  Reconegut {motiu} «{d.get('carpeta', '')}»: és «{art} - {d.get('titol', '')}» ({'Apple Music' if 'Apple' in motiu else 'Discogs'})")
     try:
         with open(os.path.join(comu.DADES, 'titols_corregits.txt'), 'a', encoding='utf-8') as f:
             f.write(f"{AVUI}\ttemes\t{nom_art} - {vell_t}\t{art} - {d.get('titol', '')}\t{d.get('carpeta', '')}\n")
@@ -782,6 +782,8 @@ def posa_nom_identificat(d, arrel, artistes, motiu='reconeguda pels temes'):
     return True
 
 
+# «pod; Levee Walkers-12-Freedom Song»: l'artista davant del número de pista entre guionets enganxats (08/12/2026)
+NOM_ARTISTA_JUNT = re.compile(r'^([^\d\s][^-–—]*\s[^-–—]*[^\W\d_])[-–—](?:\d{1,2}|0\d{2})[-–—]\s*\S')
 NOM_AMB_ARTISTA = re.compile(r'^(.+?)\s+[-–—]\s+(?:(.+?)\s+[-–—]\s+)?(?:(?:CD|Disc)\s*\d{1,2}\s+[-–—]\s+)?\d{1,3}\s*[-–—.]\s*\S', re.I)
 
 
@@ -795,9 +797,9 @@ def artista_de_noms(ruta, carpeta, titol):
         return ''
     comptes = {}
     for n in noms:
-        m = NOM_AMB_ARTISTA.match(n)
+        m = NOM_AMB_ARTISTA.match(n) or NOM_ARTISTA_JUNT.match(n)
         if m:
-            a = m.group(1).strip()
+            a = re.sub(r'^[^;]*;\s*', '', m.group(1)).strip()     # «pod; Levee Walkers» -> «Levee Walkers»
             comptes.setdefault(N(a), [a, 0])[1] += 1
     if not comptes:
         return ''
@@ -1229,6 +1231,203 @@ def treu_carpetes_repetides(discs, arrel, mtimes, informe):
     return canvi
 
 
+def nomes_apple(d):
+    """La fitxa no és cap edició de Discogs ni de MusicBrainz (sense fonts o només Apple Music)."""
+    f = d.get('fonts') or {}
+    return not any(k in f for k in ('Discogs', 'MusicBrainz'))
+
+
+def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
+    """Un disc que ha arribat al NAS en dues carpetes (08/12/2026, Ignasi: la còpia des de Baixades es va tallar i
+    després va passar la resta: «Mojo Monkeys - 1999 - Hang» amb les pistes 2-5, 10 i 11 i «Hang (1999)» amb la 1 i
+    de la 6 a la 9). Família de casos, per a tots els discos. La carpeta bona és la d'una fitxa ja trobada (fonts)
+    i, entre dues del mateix artista i títol, la que ja té el nom «Artista - Any - Títol» o més temes. Una carpeta
+    nova (pendent, sense fonts, ignorada o amb el mateix artista i títol que la bona) hi va si el seu nom porta el
+    títol o l'artista del disc, o la seva fitxa té el mateix artista, i:
+    - només porta temes que falten a la bona (els de la llista `falten` de Discogs, o, amb el mateix títol, cap tema
+      en comú i cap número de pista repetit): els arxius passen a la carpeta bona (es formataran després) i la
+      carpeta nova, ja sense música, va a «.Paperera duplicats <data>»;
+    - tots els seus temes (3 o més, o tots si és el mateix títol) ja són a la bona (una còpia més petita del mateix
+      disc, «Stagger Lee» amb 4 dels 11 temes de Marc Broussard): la carpeta nova va a la paperera.
+    Si encaixa amb més d'una carpeta bona, o comparteixen només una part dels temes, no es toca res i va a l'informe.
+    La fitxa de la carpeta nova s'ajunta amb la bona (només si no té nota ni notes teves). Mai s'obre cap arxiu.
+    Només amb el NAS connectat (formata_tots). Torna quants canvis ha fet."""
+    ig = llegeix('ignorats.json', {'artistes': [], 'discos': []})
+    ignorades = set(ig.get('carpetes', []))
+    artistes = llegeix('artistes.json', {})
+    per_carpeta = {}
+    for d in discs:
+        if d.get('carpeta') in mtimes:
+            per_carpeta.setdefault(d['carpeta'], d)
+    bones = [d for d in discs if d.get('carpeta') in mtimes and (d.get('fonts') or {}) and d.get('titol')
+             and N(d['carpeta']) not in VARIOS and not str(d['carpeta']).startswith('.')]
+    titol_art = {}
+    for d in bones:
+        titol_art.setdefault((str(d.get('artista')), NT(d['titol'])), []).append(d)
+    # carpetes que poden ser un tros o una còpia: ignorades, de fitxes sense fonts o pendents, o del mateix disc que
+    # una altra fitxa
+    noves = {c for c in mtimes if c not in per_carpeta}          # ignorades i carpetes sense fitxa
+    noves |= {d['carpeta'] for d in discs if d.get('carpeta') in mtimes and (not d.get('fonts') or d.get('estat') == 'pendent')}
+    # i les identificades només per Apple Music (no són cap edició de Discogs ni MusicBrainz): poden ser uns quants
+    # temes d'un disc que ja tens («Stagger Lee»: 4 temes de Marc Broussard «S.O.S. V», 08/12/2026)
+    noves |= {d['carpeta'] for d in discs if d.get('carpeta') in mtimes and nomes_apple(d)}
+    for g in titol_art.values():
+        if len(g) > 1:
+            noves |= {d['carpeta'] for d in g}
+    noves = {c for c in noves if not c.startswith('.') and N(c) not in VARIOS}
+    temes = {}
+
+    def temes_de(c):
+        if c not in temes:
+            try:
+                temes[c] = temes_de_noms(arxius_de(os.path.join(arrel, c)))
+            except OSError:
+                temes[c] = []
+        return temes[c]
+    canvi = 0
+    paperera = os.path.join(arrel, f'.Paperera duplicats {AVUI}')
+
+    def registre(txt):
+        try:
+            with open(os.path.join(comu.DADES, f'duplicats_moguts_{AVUI}.txt'), 'a', encoding='utf-8') as r:
+                r.write(f'{datetime.datetime.now():%H:%M:%S}\t{txt}\n')
+        except OSError:
+            pass
+
+    def a_paperera(c):
+        desti = os.path.join(paperera, c)
+        os.makedirs(paperera, exist_ok=True)
+        if os.path.exists(desti):
+            desti = f'{desti} ({int(time.time())})'
+        os.rename(os.path.join(arrel, c), desti)
+        mtimes.pop(c, None)
+        return desti
+    nums = lambda ts: {(t[3], t[0]) for t in ts if t[0]}
+    fetes = set()
+    for c in sorted(noves):
+        if c in fetes or c not in mtimes:
+            continue
+        x = per_carpeta.get(c)
+        if x is not None and (x.get('classificacio') or x.get('notes')):
+            continue
+        tx = temes_de(c)
+        nets_x = comu.temes_nets([t[1] for t in tx])[0]
+        if not nets_x:
+            continue
+        nc = N(c)
+        trobades = []
+        for b in bones:
+            cb = b['carpeta']
+            if cb == c or cb in fetes or b is x:
+                continue
+            art_b = artistes.get(str(b.get('artista')), '')
+            mateix_titol = x is not None and str(x.get('artista')) == str(b.get('artista')) and NT(x.get('titol')) == NT(b['titol'])
+            lligam = mateix_titol or (len(NT(b['titol'])) >= 3 and NT(b['titol']) in NT(c)) \
+                or (len(N(art_b)) >= 3 and N(comu.nom_net(art_b, artista=True)[0]) in nc) \
+                or (x is not None and str(x.get('artista')) == str(b.get('artista')))
+            if not lligam:
+                continue
+            if mateix_titol and len(temes_de(cb)) < len(tx) and CARPETA.match(c) and not CARPETA.match(cb):
+                continue        # la bona és l'altra: ja es mirarà des d'allà
+            tb = temes_de(cb)
+            if not tb:
+                continue
+            nets_b = comu.temes_nets([t[1] for t in tb])[0]
+            # el nom del grup davant del tema, també si la carpeta només en té un («11 - Ed Kowalczyk - Cornerstone»)
+            arts_b = [a for a in {art_b, comu.nom_net(art_b, artista=True, the_davant=True)[0]} if N(a)]
+            # i el grup amb els músics separats per «;» («Marc Broussard; …; Terry Scott - Hallelujah…»), tema per tema
+            sense_grup = lambda t: next((re.sub(r'^\s*' + re.escape(a) + r'(?:\s*;[^-–—]*)?\s*[-–—]\s*', '', t, flags=re.I)
+                                         for a in arts_b if re.match(r'^\s*' + re.escape(a) + r'(?:\s*;[^-–—]*)?\s*[-–—]\s*\S', t, re.I)), t)
+            nets_x = [sense_grup(t) for t in nets_x]
+            nets_b = [sense_grup(t) for t in nets_b]
+            comuns = comu.temes_coincidents(nets_x, nets_b)
+            falten = b.get('falten') or []
+            # còpia més petita: només si és el mateix disc pel nom (mateix artista i títol a les fitxes o el títol a
+            # la carpeta); uns altres discos del grup amb els mateixos temes («Junkyard - Unreleased Album», maquetes)
+            # poden ser unes altres gravacions i no es toquen
+            titol_c = len(NT(b['titol'])) >= 3 and NT(b['titol']) in NT(c)
+            # o bé, si la fitxa nova no és cap edició coneguda (sense fonts o només Apple Music) i és del mateix grup,
+            # 3 temes o més i tots a la bona («Stagger Lee» dins «S.O.S. V»)
+            sense_edicio = x is not None and nomes_apple(x) and str(x.get('artista')) == str(b.get('artista'))
+            if comuns == len(nets_x) and len(tb) > len(tx) and (mateix_titol or ((titol_c or sense_edicio) and len(nets_x) >= 3)):
+                trobades.append(('copia', b, comuns))
+            elif comuns == 0 and len(tx) < len(tb) and not (nums(tx) & nums(tb)) and (
+                    (falten and all(any(comu.tema_igual(t, f) for f in falten) for t in nets_x))
+                    or (mateix_titol and not falten and len(nums(tx)) == len(tx))):
+                trobades.append(('falten', b, 0))
+            elif x is None and comuns == 0 and len(tx) > len(tb) and not (nums(tx) & nums(tb)) and falten \
+                    and (all(any(comu.tema_igual(t, f) for f in falten) for t in nets_x)
+                         or all(any(comu.tema_igual(t, f) for f in falten) for t in nets_b)):
+                # (la llista `falten` pot ser de quan la fitxa apuntava a la carpeta gran: llavors hi ha els temes
+                # de la petita)
+                # al revés: la fitxa apunta a la carpeta petita i la gran no té fitxa («[2020] Painted Shield» amb
+                # les pistes 4 i 8, i «Painted Shield - 2020 - Painted Shield» amb la resta)
+                trobades.append(('revers', b, 0))
+            elif comuns and mateix_titol:
+                trobades.append(('part', b, comuns))
+        if not trobades:
+            continue
+        if len(trobades) > 1 or trobades[0][0] == 'part':
+            informe.append(f'Carpeta d\'un disc que ja tens sense ajuntar: «{c}» (' +
+                           ', '.join(f'«{b["carpeta"]}»' for _, b, _ in trobades) + ')')
+            continue
+        tipus, b, _ = trobades[0]
+        cb = b['carpeta']
+        try:
+            if tipus == 'revers':
+                ruta_x, ruta_b = os.path.join(arrel, c), os.path.join(arrel, cb)
+                arx = arxius_de(ruta_b)
+                if any(os.path.exists(os.path.join(ruta_x, f)) for _, f in arx):
+                    informe.append(f'Carpeta amb temes que falten sense ajuntar: «{cb}» -> «{c}» (hi ha arxius amb el mateix nom)')
+                    continue
+                for sub, f in arx:
+                    os.rename(os.path.join(ruta_b, sub, f), os.path.join(ruta_x, f))
+                    registre(f'tema que faltava\t{cb}\\{f}\t-> {c}')
+                desti = a_paperera(cb)
+                registre(f'carpeta buidada\t{cb}\t-> {os.path.relpath(desti, arrel)}')
+                b['carpeta'] = c
+                for k in ('fmt_m', 'nas_m', 'nas_t', 'falten', 'falt_rev', 'dup_m', 'dfm_m'):
+                    b.pop(k, None)
+                b['reintenta'] = True
+                fetes.add(cb)
+                log(f'  NAS: «{cb}» portava {len(arx)} temes que faltaven a «{c}»: passats a «{c}», que ara és la '
+                    f'carpeta de la fitxa, i la buida moguda a «.Paperera duplicats {AVUI}»')
+                x = None
+            elif tipus == 'copia':
+                desti = a_paperera(c)
+                registre(f'carpeta repetida (part)\t{c}\t-> {os.path.relpath(desti, arrel)}\t(tots els temes ja són a «{cb}»)')
+                log(f'  NAS: tots els temes de «{c}» ja són a «{cb}»: «{c}» moguda a «.Paperera duplicats {AVUI}»')
+            else:
+                ruta_x, ruta_b = os.path.join(arrel, c), os.path.join(arrel, cb)
+                arx = arxius_de(ruta_x)
+                if any(os.path.exists(os.path.join(ruta_b, f)) for _, f in arx):
+                    informe.append(f'Carpeta amb temes que falten sense ajuntar: «{c}» -> «{cb}» (hi ha arxius amb el mateix nom)')
+                    continue
+                for sub, f in arx:
+                    os.rename(os.path.join(ruta_x, sub, f), os.path.join(ruta_b, f))
+                    registre(f'tema que faltava\t{c}\\{f}\t-> {cb}')
+                desti = a_paperera(c)
+                registre(f'carpeta buidada\t{c}\t-> {os.path.relpath(desti, arrel)}')
+                for k in ('fmt_m', 'nas_m', 'nas_t', 'falten', 'falt_rev', 'dup_m', 'dfm_m'):
+                    b.pop(k, None)
+                b['reintenta'] = True
+                temes.pop(cb, None)
+                log(f'  NAS: «{c}» portava {len(arx)} temes que faltaven a «{cb}»: passats a «{cb}» i la carpeta '
+                    f'buida moguda a «.Paperera duplicats {AVUI}»')
+        except OSError as e:
+            log(f'  NAS: ara no puc ajuntar «{c}» amb «{cb}» ({e}); s\'hi tornarà a provar')
+            continue
+        fetes.add(c)
+        if x is not None:
+            passa_estrelles(x, b)
+            discs.remove(x)
+        if c in ignorades:
+            ig['carpetes'] = [y for y in ig.get('carpetes', []) if y != c]
+            desa('ignorats.json', ig)
+        canvi += 1
+    return canvi
+
+
 def escriu_informe_format(informe, arrel, mtimes, discs):
     """dades/format_nas_informe.txt: el que el guardià no ha pogut posar al format (es torna a escriure sencer)."""
     amb_fitxa = {d.get('carpeta') for d in discs}
@@ -1277,6 +1476,12 @@ def formata_tots():
             canvi += treu_carpetes_repetides(discs, arrel, mtimes, informe)
         except Exception as e:
             log(f'  NAS: error buscant carpetes repetides {e!r}')
+        # 08/12/2026: un disc arribat en dues carpetes (còpia tallada i la resta després): els temes que falten van a la
+        # carpeta bona; una còpia més petita del mateix disc, a la paperera
+        try:
+            canvi += ajunta_carpetes_partides(discs, arrel, mtimes, informe)
+        except Exception as e:
+            log(f'  NAS: error ajuntant carpetes del mateix disc {e!r}')
         # primer, els arxius repetits (el mateix tema amb dos noms): si no, la carpeta no es pot formatar
         try:
             canvi += treu_copies_arxius(discs, arrel, mtimes)
@@ -1533,7 +1738,12 @@ def variants_cerca(nom_art, titol, art_temes):
             afegeix(a, t)
     if N(a_net) != N(t_net) and not re.match(r'^\d{4}$', N(a_net)):
         afegeix(comu.sense_pais(t_net), comu.sense_pais(a_net))
-    return out[:8]
+    # 08/12/2026: l'any enganxat al principi del títol, sense guió («almighty, the - 1993 powertrippin»)
+    t_any = comu.sense_any_davant(t_net)[0]
+    if t_any != t_net:
+        for a in dict.fromkeys(x for x in (a_net, art_temes) if x):
+            afegeix(a, t_any)
+    return out[:10]
 
 
 def treu_dades_dg(d, dg, auto, fonts_d):
@@ -1687,10 +1897,25 @@ def completa(d, artistes, estils_meus):
             arts = [art_temes]
             if N(a_c) and N(a_c) != N(t_c) and not re.match(r'^\d{4}$', N(a_c)):
                 arts += [comu.sense_pais(a_c), comu.sense_pais(t_c)]
+            try:
+                ruta_c = os.path.join(CFG.get('carpeta_musica', r'C:\SynologyMusic\Mi Musica'), d.get('carpeta') or '')
+                art_n = artista_de_noms(ruta_c, d.get('carpeta') or '', titol) if os.path.isdir(ruta_c) else ''
+            except OSError:
+                art_n = ''
+            if art_n and N(art_n) not in {N(a) for a in arts}:
+                arts.insert(0, art_n)          # «pod; Levee Walkers-12-Freedom Song» (08/12/2026)
+            if N(a_c) and N(a_c) != N(t_c) and not re.match(r'^\d{4}$', N(a_c)):
+                pass
+            elif N(a_c) and not re.match(r'^\d{4}$', N(a_c)) and len(temes_nets or temes_crus) == 2:
+                # senzill de 2 temes en una carpeta amb només el nom del grup («Levee Walkers (2017)», 08/12/2026)
+                arts.append(a_c)
             titols = [comu.sense_parentesi(comu.sense_pais(t_c))[0]]
+            if comu.sense_any_davant(titols[0])[1]:                     # «1993 powertrippin» (08/12/2026)
+                titols.append(comu.sense_any_davant(titols[0])[0])
             if len(arts) > 1:
                 titols.append(comu.sense_pais(a_c))
-            dg = DG.cerca_per_temes(temes_nets or [t for t in temes_crus if t], d.get('any', '') or comu.sense_parentesi(t_c)[1],
+            dg = DG.cerca_per_temes(temes_nets or [t for t in temes_crus if t],
+                                    d.get('any', '') or comu.sense_parentesi(t_c)[1] or comu.sense_any_davant(t_c)[1],
                                     titols, [a for a in dict.fromkeys(arts) if N(a)])
         except Exception as e:
             log(f'  Discogs (per temes): error {e!r}')
@@ -1926,11 +2151,34 @@ def completa(d, artistes, estils_meus):
     # artista i títol, ha de tenir el mateix any i el mateix nombre de temes (07/12/2026, Wiser Time «All Fired Up»)
     # Un disc que no és a cap font i que Apple Music té amb els mateixos temes queda identificat (surt de Pendents)
     ap = False
+    ap_temes = None
     trobat = bool(fonts_d or (d.get('fonts') or {}))
+    # 08/12/2026: disc nou del NAS que no és a Discogs ni a MusicBrainz i que la carpeta no diu de qui és («Stagger
+    # Lee», 4 temes de Marc Broussard): es busca a Apple Music pels temes. Si hi és (temes comprovats), l'artista i el
+    # títol passen als d'Apple Music i el pas següent el dona per identificat. Un cop cada 30 dies (camp ap_temes).
+    if not trobat and str(d.get('id', '')).startswith('nas') and 'titol' in auto and d.get('carpeta') \
+            and not dg_provat(d, 'ap_temes') and not cancons_soltes(nom_art, titol):
+        try:
+            import so
+            d['ap_temes'] = AVUI
+            a_c = comu.nom_net(nom_art, artista=True, the_davant=True)[0]
+            arts = [a for a in dict.fromkeys([art_temes, a_c]) if N(a) and N(a) != N(titol) and not re.match(r'^\d{4}$', N(a))]
+            alb, pais_ap = so.busca_per_temes(temes_nets or [t for t in temes_crus if t], arts)
+            if not alb and arts:
+                alb, pais_ap = so.busca_per_temes(temes_nets or [t for t in temes_crus if t])
+            if alb:
+                ap_temes = (alb, pais_ap)
+                t_ap = re.sub(r'\s+-\s+(EP|Single)$', '', alb.get('collectionName') or '', flags=re.I).strip()
+                nom_art, titol = identificat_per_temes(d, {'artista': alb.get('artistName'), 'titol': t_ap}, nom_art,
+                                                       artistes, 'pels temes a Apple Music,')
+                auto |= {'artista', 'titol'}
+                canvis.append('titol')
+        except Exception as e:
+            log(f'  Apple Music (per temes): error {e!r}')
     if (not d.get('caratula') or not trobat) and nom_art and titol and not cancons_soltes(nom_art, titol):
         try:
             abans = {k: d.get(k) for k in ('any', 'genere')}
-            if caratula_apple(d, nom_art, titol, comprova=not trobat):
+            if caratula_apple(d, nom_art, titol, comprova=not trobat, trobat_ap=ap_temes):
                 auto.add('caratula'); canvis.append('caratula')
             if (d.get('fonts') or {}).get('Apple Music'):
                 fonts_d.setdefault('Apple Music', d['fonts']['Apple Music'])
@@ -2991,11 +3239,27 @@ EXT = {'.mp3': 'mp3', '.flac': 'flac', '.m4a': 'aac', '.wma': 'wma', '.wav': 'wa
 PISTA = (re.compile(r'.*\s[-–—]\s*(\d{1,3})\s*(?:[-–—]|\.(?!\d))\s*(\S.*)$'),
          re.compile(r'^(\d{1,3})\s*(?:[-–—]|\.(?!\d))\s*(\S.*)$'),
          re.compile(r'^[\(\[](\d{1,3})[\)\]]\s*(?:[-–—.]\s*)?(\S.*)$'),      # «(01) [California Breed] The Way»
-         re.compile(r'^(?:.*\s[-–—]\s*)?(\d{1,3})\s+(\S.*)$'))
+         re.compile(r'^(?:.*\s[-–—]\s*)?(\d{1,3})\s+(\S.*)$'),
+         # «pod; Levee Walkers-12-Freedom Song»: el número entre guionets enganxats, darrere d'un nom amb espais
+         # (08/12/2026); «Blink-182-…» i «Catch-22-Live» no
+         re.compile(r'^[^\d\s][^-–—]*\s[^-–—]*[^\W\d_][-–—](\d{1,2}|0\d{2})[-–—]\s*(\S.*)$'))
+
+
+# «01-10 Austin Hanks - Savior Self», «2-03 Títol»: disc i pista davant (abans es llegia la pista 1 per a tots; 08/12/2026)
+DISC_PISTA = re.compile(r'^(\d{1,2})[-.](\d{2,3})\s+(?:[-–—.]\s*)?(\S.*)$')
+
+
+def disc_pista(nom):
+    """El número de disc d'un nom «01-10 Títol» (1, 2…) o None."""
+    m = DISC_PISTA.match(comu.sep_guions_baixos(nom))
+    return int(m.group(1)) if m and 1 <= int(m.group(1)) <= 20 else None
 
 
 def num_titol(nom):
     nom = comu.sep_guions_baixos(nom)     # «Sponge_Recuerda Tu Muerte_01_Beef Relief» (05/12/2026)
+    m = DISC_PISTA.match(nom)
+    if m and 1 <= int(m.group(1)) <= 20:
+        return m.group(2).lstrip('0') or '0', m.group(3).strip()
     for r in PISTA:
         m = r.match(nom)
         if m:
@@ -3009,13 +3273,16 @@ ORDRE_FORMAT = {'.flac': 0, '.ape': 1, '.wav': 2, '.m4a': 3, '.mp3': 4, '.ogg': 
 
 def temes_de_noms(arxius):
     out = []
-    multi = len({s for s, _ in arxius}) > 1 or any(re.search(r'- (?:CD|Disc) ?\d+ -', a) for _, a in arxius)
+    dps = {disc_pista(os.path.splitext(a)[0]) for _, a in arxius}
+    multi = len({s for s, _ in arxius}) > 1 or any(re.search(r'- (?:CD|Disc) ?\d+ -', a) for _, a in arxius) \
+        or len(dps - {None}) > 1
     for sub, a in arxius:
         nom, ext = os.path.splitext(a)
         cd = re.search(r'(?:CD|Disc)\s*(\d+)', sub + ' ' + nom, re.I)
+        ncd = cd.group(1) if cd else (str(disc_pista(nom)) if disc_pista(nom) else '')
         num, tit = num_titol(nom)
-        clau = (sub, int(cd.group(1)) if cd else 0, int(num) if num else 10 ** 4, a.lower())
-        out.append((clau, ext.lower(), [num, tit, '', ('CD' + cd.group(1)) if (multi and cd) else '', 0, 0]))
+        clau = (sub, int(ncd) if ncd else 0, int(num) if num else 10 ** 4, a.lower())
+        out.append((clau, ext.lower(), [num, tit, '', ('CD' + ncd) if (multi and ncd) else '', 0, 0]))
     # el mateix tema en dos formats («01 - Try.flac» i «01 - Try.mp3»: mateixa subcarpeta, CD i número, un arxiu de
     # cada format) és un sol tema a la fitxa, amb el títol de l'arxiu de més qualitat
     grups = {}
@@ -3564,14 +3831,16 @@ def apple_encaixa(d, alb, pais=None):
         seus = so.temes_album(alb['collectionId'], pais or 'es')
         if seus:
             iguals = len(comu.aparella_temes(meus, seus))
-            return iguals >= 3 and iguals >= 0.6 * len(meus) and iguals >= 0.6 * len(seus)
+            # disc incomplet (08/12/2026): tots els temes de la carpeta (4 o més) són al disc
+            return (iguals >= 3 and iguals >= 0.6 * len(meus) and iguals >= 0.6 * len(seus)) or \
+                (len(meus) >= 4 and iguals == len(meus))
     any_d, any_a = str(d.get('any') or '')[:4], str(alb.get('releaseDate') or '')[:4]
     n = len(d.get('temes') or [])
     return bool(any_d and any_a and any_d == any_a and n and alb.get('trackCount')
                 and abs(int(alb['trackCount']) - n) <= 1)
 
 
-def caratula_apple(d, nom_art, titol, comprova=False):
+def caratula_apple(d, nom_art, titol, comprova=False, trobat_ap=None):
     """La portada del disc a Apple Music (iTunes Search API, el mateix artista i un títol molt semblant), quan cap
     altra font no en té. Desa la data de l'intent (`cv_ap`) per no repetir-lo cada dia. Torna True si l'ha posada.
     Amb `comprova` (disc que no és a Discogs ni a MusicBrainz) el disc d'Apple Music ha de tenir els mateixos temes
@@ -3580,8 +3849,10 @@ def caratula_apple(d, nom_art, titol, comprova=False):
     diu que s'ha identificat així."""
     import so
     d['cv_ap'] = AVUI
-    alb, pais = so.busca_album(comu.nom_net(nom_art, artista=True, the_davant=True)[0] if comprova else nom_art, titol)
-    if not alb or (comprova and not apple_encaixa(d, alb, pais)):
+    # trobat_ap: el disc ja trobat pels temes (`so.busca_per_temes`, temes comprovats): no es torna a buscar pel nom,
+    # que podria donar un senzill amb el mateix títol (08/12/2026)
+    alb, pais = trobat_ap or so.busca_album(comu.nom_net(nom_art, artista=True, the_davant=True)[0] if comprova else nom_art, titol)
+    if not alb or (comprova and not trobat_ap and not apple_encaixa(d, alb, pais)):
         return False
     enllac = alb.get('collectionViewUrl', '').split('?')[0]
     fonts_ap = dict(d.get('fonts') or {})

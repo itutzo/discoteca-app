@@ -104,6 +104,61 @@ def temes_album(id_album, pais):
     return [r['trackName'] for r in temes]
 
 
+def busca_per_temes(temes, artistes=()):
+    """Disc nou que no és a Discogs (ni per artista i títol ni pels temes): el disc d'Apple Music que té els temes de
+    la carpeta (08/12/2026, carpeta «Stagger Lee» sense el nom del grup: 4 temes de Marc Broussard). Es busquen els 3
+    temes més característics (3 consultes, 3,1 s entre consultes) i es comproven els discos que hi surten més:
+    val si hi coincideix la majoria de temes (3 o més, el 60 % dels de la carpeta i el 60 % dels del disc) o, en un
+    disc incomplet, TOTS els temes de la carpeta (4 o més). No valen recopilatoris («Various Artists», «Best of»…) ni
+    dos discos diferents que hi encaixin igual. Torna (disc, país) o (None, None)."""
+    meus = [t for t in temes or [] if NT(t)]
+    if len(meus) < 3:
+        return None, None
+    generic = re.compile(r'^(intro|outro|interlude|untitled|hiddentrack|bonustrack|track\d*|\d+)$')
+    net = lambda t: re.sub(r'\s+', ' ', re.sub(r'\s*[\(\[][^\(\)\[\]]*[\)\]]?', ' ', str(t))).strip() or str(t)
+    noms = list({NT(net(t)): net(t) for t in meus if not generic.match(NT(t))}.values())
+    noms = sorted(noms, key=lambda t: -len(NT(t)))[:3]
+    arts = [a for a in dict.fromkeys(artistes or []) if N(a)]
+    recopil = re.compile(r'best of|greatest hits|hits|collection|anthology|essential|ultimate|vol\.?\s*\d|volume|'
+                         r'songs of the year|now that|karaoke|tribute', re.I)
+    for pais in ('es', 'us'):
+        punts, mostra = {}, {}
+        for t in noms:
+            for a in (arts[:1] or ['']):
+                q = urllib.parse.urlencode({'term': f'{a} {t}'.strip(), 'entity': 'song', 'limit': 200, 'country': pais})
+                j = fonts.get(IT + 'search?' + q, json_=True) or {}
+                vist = set()
+                for r in j.get('results', []):
+                    cid = r.get('collectionId')
+                    if not cid or cid in vist or not comu.tema_igual(r.get('trackName'), t):
+                        continue
+                    vist.add(cid)
+                    punts[cid] = punts.get(cid, 0) + 1
+                    mostra.setdefault(cid, r)
+        cands = sorted((c for c in punts if punts[c] >= min(2, len(noms))), key=lambda c: -punts[c])[:5]
+        bons = []
+        for c in cands:
+            r = mostra[c]
+            if N(r.get('collectionArtistName') or r.get('artistName')) in ('variousartists', 'various') \
+                    or recopil.search(r.get('collectionName') or ''):
+                continue
+            seus = temes_album(c, pais)
+            if not seus:
+                continue
+            iguals = len(comu.aparella_temes(meus, seus))
+            if (iguals >= 3 and iguals >= 0.6 * len(meus) and iguals >= 0.6 * len(seus)) or \
+                    (len(meus) >= 4 and iguals == len(meus)):
+                bons.append((round(iguals / max(len(meus), len(seus)), 3), r))
+        if bons:
+            bons.sort(key=lambda b: -b[0])
+            m = bons[0]
+            clau = lambda r: (N(r.get('artistName')), _net(r.get('collectionName')))
+            if any(m[0] - b[0] < 0.1 and clau(b[1]) != clau(m[1]) for b in bons[1:]):
+                return None, None
+            return m[1], pais
+    return None, None
+
+
 def mostres_album(id_album, pais):
     """Els enllaços de les mostres de 30 s de 3 temes repartits pel disc (el primer, un del mig i un del final)."""
     q = urllib.parse.urlencode({'id': id_album, 'entity': 'song', 'country': pais})
