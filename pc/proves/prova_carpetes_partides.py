@@ -50,7 +50,7 @@ discs = [
      'falten': ['One', 'Six', 'Seven', 'Eight', 'Nine'], 'classificacio': '8'},
     {'id': 'b', 'artista': '1', 'titol': 'Hang', 'carpeta': 'Hang (1999)', 'fonts': f, 'temes': T('Hang (1999)')},
     {'id': 'c', 'artista': '2', 'titol': 'SOS V', 'carpeta': 'Marc Broussard - 2026 - SOS V', 'fonts': f, 'temes': T('Marc Broussard - 2026 - SOS V')},
-    {'id': 'd', 'artista': '2', 'titol': 'SOS V', 'carpeta': 'Stagger Lee', 'fonts': {'Apple Music': 'y'}, 'temes': T('Stagger Lee')},
+    {'id': 'd', 'artista': '2', 'titol': 'Stagger Lee', 'carpeta': 'Stagger Lee', 'fonts': {'Apple Music': 'y'}, 'temes': T('Stagger Lee')},
     {'id': 'e', 'artista': '3', 'titol': 'Disc', 'carpeta': 'Grup - 2000 - Disc', 'fonts': f, 'temes': T('Grup - 2000 - Disc')},
     {'id': 'g', 'artista': '3', 'titol': 'Disc', 'carpeta': 'Disc (2000)', 'fonts': f, 'temes': T('Disc (2000)')},
     {'id': 'h', 'artista': '1', 'titol': 'Altre', 'carpeta': 'Mojo Monkeys - 2001 - Altre', 'fonts': f, 'temes': T('Mojo Monkeys - 2001 - Altre')},
@@ -67,7 +67,7 @@ comprova(not os.path.exists(os.path.join(nas, 'Hang (1999)')) and os.path.isdir(
 comprova('b' not in ids and 'a' in ids and discs[0].get('classificacio') == '8' and 'falten' not in discs[0],
          'Hang: queda una sola fitxa, amb la teva nota, i es tornarà a llegir')
 comprova(os.path.isdir(os.path.join(pap, 'Stagger Lee')) and 'd' not in ids and len(musica('Marc Broussard - 2026 - SOS V')) == 5,
-         'Stagger Lee: còpia més petita del mateix disc a la paperera; la bona no es toca')
+         'Stagger Lee (títol diferent, només Apple Music): còpia més petita del mateix disc a la paperera; la bona no es toca')
 comprova(os.path.isdir(os.path.join(nas, 'Disc (2000)')) and {'e', 'g'} <= ids and any('Disc (2000)' in x for x in informe),
          'temes en comú només en part: no es toca res i surt a l\'informe')
 comprova(os.path.isdir(os.path.join(nas, 'Mojo Monkeys - 2001 - Altre')) and 'h' in ids, 'un altre disc del mateix grup: no es toca')

@@ -1231,6 +1231,12 @@ def treu_carpetes_repetides(discs, arrel, mtimes, informe):
     return canvi
 
 
+def nomes_apple(d):
+    """La fitxa no és cap edició de Discogs ni de MusicBrainz (sense fonts o només Apple Music)."""
+    f = d.get('fonts') or {}
+    return not any(k in f for k in ('Discogs', 'MusicBrainz'))
+
+
 def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
     """Un disc que ha arribat al NAS en dues carpetes (08/12/2026, Ignasi: la còpia des de Baixades es va tallar i
     després va passar la resta: «Mojo Monkeys - 1999 - Hang» amb les pistes 2-5, 10 i 11 i «Hang (1999)» amb la 1 i
@@ -1262,6 +1268,9 @@ def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
     # una altra fitxa
     noves = {c for c in mtimes if c not in per_carpeta}          # ignorades i carpetes sense fitxa
     noves |= {d['carpeta'] for d in discs if d.get('carpeta') in mtimes and (not d.get('fonts') or d.get('estat') == 'pendent')}
+    # i les identificades només per Apple Music (no són cap edició de Discogs ni MusicBrainz): poden ser uns quants
+    # temes d'un disc que ja tens («Stagger Lee»: 4 temes de Marc Broussard «S.O.S. V», 08/12/2026)
+    noves |= {d['carpeta'] for d in discs if d.get('carpeta') in mtimes and nomes_apple(d)}
     for g in titol_art.values():
         if len(g) > 1:
             noves |= {d['carpeta'] for d in g}
@@ -1335,7 +1344,10 @@ def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
             # la carpeta); uns altres discos del grup amb els mateixos temes («Junkyard - Unreleased Album», maquetes)
             # poden ser unes altres gravacions i no es toquen
             titol_c = len(NT(b['titol'])) >= 3 and NT(b['titol']) in NT(c)
-            if comuns == len(nets_x) and len(tb) > len(tx) and (mateix_titol or (titol_c and len(nets_x) >= 3)):
+            # o bé, si la fitxa nova no és cap edició coneguda (sense fonts o només Apple Music) i és del mateix grup,
+            # 3 temes o més i tots a la bona («Stagger Lee» dins «S.O.S. V»)
+            sense_edicio = x is not None and nomes_apple(x) and str(x.get('artista')) == str(b.get('artista'))
+            if comuns == len(nets_x) and len(tb) > len(tx) and (mateix_titol or ((titol_c or sense_edicio) and len(nets_x) >= 3)):
                 trobades.append(('copia', b, comuns))
             elif comuns == 0 and len(tx) < len(tb) and not (nums(tx) & nums(tb)) and (
                     (falten and all(any(comu.tema_igual(t, f) for f in falten) for t in nets_x))
