@@ -126,7 +126,8 @@ CASOS = [
     # senzill de Levee Walkers no es comprova (None): el que digui la font, però ha de ser de Levee Walkers.
     ('almighty, the - 1993 powertrippin', 'almighty, the - 1993 powertrippin', 'The Almighty', "Powertrippin'"),
     ('year P-Q', 'year P-Q', 'Levee Walkers', None),
-    ('Stagger Lee', 'Stagger Lee', 'Marc Broussard', "S.O.S. V: Songs Of The '50s"),
+    # Apple Music pot tenir aquests 4 temes com a EP propi («Stagger Lee»): només es comprova l'artista
+    ('Stagger Lee', 'Stagger Lee', 'Marc Broussard', None),
 ]
 
 

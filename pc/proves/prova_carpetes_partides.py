@@ -73,6 +73,46 @@ comprova(os.path.isdir(os.path.join(nas, 'Disc (2000)')) and {'e', 'g'} <= ids a
 comprova(os.path.isdir(os.path.join(nas, 'Mojo Monkeys - 2001 - Altre')) and 'h' in ids, 'un altre disc del mateix grup: no es toca')
 comprova(n == 2, 'dos canvis')
 
+# 5) les dues carpetes amb format («Pist.On - 1996 - Number One» i «... (320)») i una carpeta ignorada sense fitxa
+#    amb «01-10 Austin Hanks - …» (disc i pista)
+carpeta('Pist.On - 1996 - Number One (320)', ['Pist.On - Number One - %02d - T%d.mp3' % (n, n) for n in (1, 2, 3, 4, 6, 7, 8, 9, 10, 11)])
+carpeta('Pist.On - 1996 - Number One', ['Pist.On - Number One - 05 - T5.mp3', 'Pist.On - Number One - 12 - T12.mp3'])
+carpeta('Austin Hanks - 2017 - Alabastard', ['Austin Hanks - Alabastard - %02d - A%d.mp3' % (n, n) for n in range(1, 10)])
+carpeta('Alabastard (2017)', ['01-10 Austin Hanks - A10.mp3', '01-11 Austin Hanks - A11.mp3'])
+C.desa('ignorats.json', {'artistes': [], 'discos': [], 'carpetes': ['Alabastard (2017)']})
+C.desa('artistes.json', {'1': 'Mojo Monkeys', '2': 'Marc Broussard', '3': 'Grup', '4': 'Pist.On', '5': 'Austin Hanks'})
+discs += [
+    {'id': 'p1', 'artista': '4', 'titol': 'Number One', 'carpeta': 'Pist.On - 1996 - Number One (320)', 'fonts': f,
+     'temes': T('Pist.On - 1996 - Number One (320)'), 'falten': ['T5', 'T12']},
+    {'id': 'p2', 'artista': '4', 'titol': 'Number One', 'carpeta': 'Pist.On - 1996 - Number One', 'fonts': f,
+     'temes': T('Pist.On - 1996 - Number One'), 'falten': ['T1', 'T2', 'T3', 'T4', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11']},
+    {'id': 'a1', 'artista': '5', 'titol': 'Alabastard', 'carpeta': 'Austin Hanks - 2017 - Alabastard', 'fonts': f,
+     'temes': T('Austin Hanks - 2017 - Alabastard'), 'falten': ['A10', 'A11']},
+]
+mtimes = {e.name: e.stat().st_mtime for e in os.scandir(nas) if e.is_dir()}
+n = C.ajunta_carpetes_partides(discs, nas, mtimes, [])
+ids = {d['id'] for d in discs}
+comprova(len(musica('Pist.On - 1996 - Number One (320)')) == 12 and 'p2' not in ids and 'p1' in ids,
+         'Pist.On: els 2 temes de la carpeta petita passen a la gran (mai al revés)')
+comprova(len(musica('Austin Hanks - 2017 - Alabastard')) == 11 and not os.path.exists(os.path.join(nas, 'Alabastard (2017)'))
+         and 'Alabastard (2017)' not in C.llegeix('ignorats.json', {}).get('carpetes', []),
+         'Alabastard: carpeta ignorada amb «01-10 …» (disc i pista) s\'ajunta amb la bona')
+comprova(C.num_titol('01-10 Austin Hanks - Savior Self') == ('10', 'Austin Hanks - Savior Self'), '«01-10 …»: pista 10 (abans 1)')
+
+# 6) al revés: la fitxa apunta a la carpeta petita i la gran (ignorada) no té fitxa
+carpeta('[2020] Painted Shield', ['04 P4.mp3', '08 P8.mp3'])
+carpeta('Painted Shield - 2020 - Painted Shield', ['Painted Shield - Painted Shield - %02d - P%d.mp3' % (n, n) for n in (1, 2, 3, 5, 6, 7, 9)])
+ig = C.llegeix('ignorats.json', {}); ig['carpetes'] = ig.get('carpetes', []) + ['Painted Shield - 2020 - Painted Shield']
+C.desa('ignorats.json', ig)
+ps = {'id': 'ps', 'artista': '6', 'titol': 'Painted Shield', 'carpeta': '[2020] Painted Shield', 'fonts': f,
+      'temes': T('[2020] Painted Shield'), 'falten': ['P1', 'P2', 'P3', 'P5', 'P6', 'P7', 'P9']}
+discs.append(ps)
+mtimes = {e.name: e.stat().st_mtime for e in os.scandir(nas) if e.is_dir()}
+C.ajunta_carpetes_partides(discs, nas, mtimes, [])
+comprova(len(musica('Painted Shield - 2020 - Painted Shield')) == 9 and ps['carpeta'] == 'Painted Shield - 2020 - Painted Shield'
+         and not os.path.exists(os.path.join(nas, '[2020] Painted Shield')),
+         'Painted Shield: els 2 temes van a la carpeta gran i la fitxa passa a apuntar-hi')
+
 # any enganxat al títol, pista entre guionets
 comprova(comu.sense_any_davant('1993 powertrippin') == ('powertrippin', '1993'), '«1993 powertrippin» -> «powertrippin» (1993)')
 comprova(comu.sense_any_davant('1999')[1] == '' and comu.sense_any_davant('1984 Revisited')[0] == 'Revisited',
