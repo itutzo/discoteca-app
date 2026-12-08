@@ -155,9 +155,9 @@ fy = {'temes': [['1', 'A', '', '', 0, 0]], 'auto': ['temes'], 'nas_t': 'xxx'}
 C.marca_rellegeix(fy)
 comprova(fx.get('rellegeix') and not fy.get('rellegeix'), 'carpetes ajuntades: els temes es tornen a llegir (no si els has canviat a mà)')
 # 10) artista tot en minúscules copiat de la carpeta -> el de la font
-arts = {'k1': 'almighty, the', 'k2': 'Million $ Reload', 'k3': '22-20s'}
-C.id_artista('The Almighty', arts); C.id_artista('Million Dollar Reload', arts); C.id_artista('22-20s', arts)
-comprova(arts == {'k1': 'Almighty, The', 'k2': 'Million $ Reload', 'k3': '22-20s'},
-         '«almighty, the» -> «Almighty, The»; «Million $ Reload» i «22-20s» es queden')
+arts = {'k1': 'almighty, the', 'k2': 'Million $ Reload', 'k3': '22-20s', 'k4': 'thenewno2'}
+C.id_artista('The Almighty', arts); C.id_artista('Million Dollar Reload', arts); C.id_artista('22-20s', arts); C.id_artista('Thenewno2', arts)
+comprova(arts == {'k1': 'Almighty, The', 'k2': 'Million $ Reload', 'k3': '22-20s', 'k4': 'thenewno2'},
+         '«almighty, the» -> «Almighty, The»; «Million $ Reload», «22-20s» i «thenewno2» es queden')
 print('\nTot correcte' if not mal else f'\n{mal} MAL')
 sys.exit(1 if mal else 0)

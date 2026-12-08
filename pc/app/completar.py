@@ -85,7 +85,8 @@ class Desador:
 def nom_minuscules(v, nom, artistes, k):
     """Un nom tot en minúscules («almighty, the», copiat del nom de la carpeta) no és el de cap portada: si la font
     l'escriu amb majúscules, es queda el de la font, amb «, The» al final si el d'abans el portava (09/12/2026)."""
-    if v == v.lower() and nom != nom.lower() and re.search(r'[a-z]', v):
+    # els noms amb xifres («thenewno2», «22-20s») són d'estil propi: es queden com són
+    if v == v.lower() and nom != nom.lower() and re.search(r'[a-z]', v) and not re.search(r'\d', v):
         artistes[k] = comu.art_carpeta(nom) if re.search(r',\s*the$', v, re.I) else nom
         desa('artistes.json', artistes)
 
@@ -4430,7 +4431,10 @@ def llegeix_nas():
         baixos = any(len(t) > 1 and not str(t[0]).strip() and num_titol(str(t[1]))[0] for t in d.get('temes', []))
         if c in mtimes and 'temes' in d.get('auto', []) and (d.get('rellegeix') or (
                 d.get('nas_t') == firma_temes(d.get('temes', [])) and (d.get('nas_m') != mtimes[c] or baixos))):
-            d.pop('rellegeix', None)
+            if d.pop('rellegeix', None):
+                for k in ('falten', 'falt_rev'):
+                    d.pop(k, None)      # els temes que falten es tornen a calcular amb la llista nova
+                d['reintenta'] = True
             try:
                 if relleeix_temes(d, os.path.join(arrel, c), mtimes[c]):
                     relleguts.append(f"{artistes.get(str(d['artista']), '')} - {d.get('titol', '')}")
