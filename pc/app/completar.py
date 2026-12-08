@@ -85,8 +85,8 @@ class Desador:
 def nom_minuscules(v, nom, artistes, k):
     """Un nom tot en minúscules («almighty, the», copiat del nom de la carpeta) no és el de cap portada: si la font
     l'escriu amb majúscules, es queda el de la font, amb «, The» al final si el d'abans el portava (09/12/2026)."""
-    # els noms amb xifres («thenewno2», «22-20s») són d'estil propi: es queden com són
-    if v == v.lower() and nom != nom.lower() and re.search(r'[a-z]', v) and not re.search(r'\d', v):
+    # els noms amb xifres enganxades a lletres («thenewno2», «22-20s») són d'estil propi: es queden com són
+    if v == v.lower() and nom != nom.lower() and re.search(r'[a-z]', v) and not re.search(r'[a-z]\d|\d[a-z]', v):
         artistes[k] = comu.art_carpeta(nom) if re.search(r',\s*the$', v, re.I) else nom
         desa('artistes.json', artistes)
 
