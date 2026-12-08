@@ -82,14 +82,24 @@ class Desador:
         self.cua = []
 
 
+def nom_minuscules(v, nom, artistes, k):
+    """Un nom tot en minúscules («almighty, the», copiat del nom de la carpeta) no és el de cap portada: si la font
+    l'escriu amb majúscules, es queda el de la font, amb «, The» al final si el d'abans el portava (09/12/2026)."""
+    if v == v.lower() and nom != nom.lower() and re.search(r'[a-z]', v):
+        artistes[k] = comu.art_carpeta(nom) if re.search(r',\s*the$', v, re.I) else nom
+        desa('artistes.json', artistes)
+
+
 def id_artista(nom, artistes):
     for k, v in artistes.items():
         if N(v) == N(nom):
+            nom_minuscules(v, nom, artistes, k)
             return k
     # el mateix grup escrit diferent («Million Dollar Reload» = «Million $ Reload»): es queda el nom que ja hi ha, que és
     # el de la portada (norma 14/11/2026); no es crea un artista nou
     for k, v in artistes.items():
         if comu.mateix_artista(v, nom):
+            nom_minuscules(v, nom, artistes, k)
             return k
     t = int(time.time() * 1000)
     while 'a' + str(t) in artistes:      # dos artistes nous en el mateix mil·lisegon
