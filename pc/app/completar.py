@@ -2702,6 +2702,43 @@ def rellegeix_ajuntades():
     log(f'Carpetes ajuntades: {n} fitxes tornaran a llegir els temes dels arxius')
 
 
+def titols_grup_featuring():
+    """Un sol cop (09/12/2026, «Levee Walkers Featuring Jaz Coleman»): discos identificats amb una edició de Discogs
+    que té el nom del grup per títol. Si el títol el va posar el programa i la versió principal en té un altre
+    («Freedom Song / Tears For The West»), passa a aquest (`DG.release()` ja el dona) i la carpeta es reanomena."""
+    fetes = llegeix('migracions.json', {})
+    if fetes.get('titols_grup_featuring'):
+        return
+    discs = llegeix('discs.json', [])
+    artistes = llegeix('artistes.json', {})
+    canvis = {}
+    for d in discs:
+        art = artistes.get(str(d.get('artista')), '')
+        m = re.search(r'/release/(\d+)', (d.get('fonts') or {}).get('Discogs') or '')
+        if not (m and art and 'titol' in (d.get('auto') or [])):
+            continue
+        if not re.match(r'^\s*' + re.escape(art) + r'\s*(?:$|(?:feat(?:uring)?\.?|ft\.)\s)', d.get('titol') or '', re.I):
+            continue
+        try:
+            nou = (DG.release(m.group(1)) or {}).get('titol') or ''
+        except Exception:
+            nou = ''
+        if nou and N(nou) != N(d.get('titol')):
+            canvis[d['id']] = (art, nou)
+    if canvis:
+        with comu.BLOC:
+            frescos = llegeix('discs.json', [])
+            for d in frescos:
+                if d.get('id') in canvis:
+                    art, nou = canvis[d['id']]
+                    corregeix_titol(d, nou, art)
+                    d.pop('fmt_m', None)
+            desa('discs.json', frescos)
+    fetes['titols_grup_featuring'] = AVUI
+    desa('migracions.json', fetes)
+    log(f'Títols amb el nom del grup: {len(canvis)} discos amb el títol de la versió principal de Discogs')
+
+
 def artistes_minuscules():
     """Un sol cop (09/12/2026, «almighty, the»): els noms d'artista tot en minúscules (copiats del nom de la carpeta)
     passen al de Discogs d'un dels seus discos, si Discogs l'escriu amb majúscules (`nom_minuscules()`); les carpetes
@@ -4770,6 +4807,10 @@ def main():
             artistes_minuscules()
         except Exception as e:
             log(f'Artistes en minúscules: error {e!r}')
+        try:
+            titols_grup_featuring()
+        except Exception as e:
+            log(f'Títols amb el nom del grup: error {e!r}')
         fets = 0
         if a.mode == 'disc' and a.id:
             try:

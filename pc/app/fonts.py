@@ -641,6 +641,14 @@ class Discogs:
                           'compositors': [re.sub(r'\s*\(\d+\)$', '', e['name']) for e in t.get('extraartists', [])
                                           if re.search(r'Written|Composed|Songwriter|Music By|Lyrics', e.get('role', ''), re.I)]}
                          for t in _pistes(rel.get('tracklist', []))]}
+        # una edició amb el nom del grup per títol («Levee Walkers Featuring Jaz Coleman», 7" de 8447328) no diu quin
+        # disc és: el títol bo és el de la versió principal («Freedom Song / Tears For The West»; 09/12/2026)
+        art0 = re.sub(r'\s*\(\d+\)$', '', ((rel.get('artists') or [{}])[0].get('name') or ''))
+        if art0 and out['master_id'] and re.match(r'^\s*' + re.escape(art0) + r'\s*(?:$|(?:feat(?:uring)?\.?|ft\.|with|&|and)\s)',
+                                                 out['titol'], re.I):
+            m = self.api(f"/masters/{out['master_id']}") or {}
+            if m.get('title') and not re.match(r'^\s*' + re.escape(art0) + r'\s*(?:$|(?:feat|ft\.|with|&|and)\b)', m['title'], re.I):
+                out['titol'] = m['title']
         return out
 
     def versions(self, master_id, pagines=3):
