@@ -392,6 +392,12 @@ def claus_nom(nom):
     return frozenset(K)
 
 
+def artista_principal(a):
+    """El primer artista d'un disc amb convidats («Levee Walkers, Ayron Jones», «Levee Walkers Featuring Ayron Jones»
+    -> «Levee Walkers»; 09/12/2026). Només per comparar amb l'artista de la carpeta."""
+    return re.split(r'\s*,\s*|\s+(?:feat(?:uring)?\.?|ft\.)\s+', str(a or ''), maxsplit=1, flags=re.I)[0].strip()
+
+
 def mateix_artista(a, b):
     """Dos noms d'artista són el mateix grup escrit diferent (vegeu claus_nom)."""
     return N(a) == N(b) or bool(claus_nom(a) & claus_nom(b))

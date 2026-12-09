@@ -422,7 +422,7 @@ def parteix_carpeta(nom, net=True):
 
 # versió de la manera d'identificar els discos: si es canvia, tots els pendents es tornen a buscar a la passada següent
 # (sense esperar els 30 dies entre intents). 14/11/2026: país al final, parèntesis al final, artista i títol girats.
-IDENT_VERSIO = '2026-12-08'           # 08/12/2026: any davant del títol, discos incomplets, Apple Music pels temes
+IDENT_VERSIO = '2026-12-09'           # 09/12/2026: senzills de 2 temes a Apple Music; abans 08/12: any davant del títol, discos incomplets, Apple Music pels temes
 
 # notes entre parèntesis o claudàtors amb comes al nom de l'artista d'una carpeta baixada: no són del nom del grup
 # («Grease Helmet (FIN,pre-Ajattara,Amorphis,Amoral) [glam,hard-rock]» és «Grease Helmet», 14/11/2026)
@@ -1943,6 +1943,10 @@ def completa(d, artistes, estils_meus):
         except Exception as e:
             log(f'  Discogs (per temes): error {e!r}')
         if dg:
+            # un senzill amb convidat («Levee Walkers, Ayron Jones»): l'artista és el de la carpeta, sense el convidat
+            princ = comu.artista_principal(dg.get('artista'))
+            if princ and N(princ) != N(dg.get('artista')) and any(comu.mateix_artista(princ, a) for a in arts if N(a)):
+                dg = dict(dg, artista=princ)
             nom_art, titol = identificat_per_temes(d, dg, nom_art, artistes)
             auto |= {'artista', 'titol'}
             canvis.append('titol')
@@ -2189,6 +2193,8 @@ def completa(d, artistes, estils_meus):
             alb, pais_ap = so.busca_per_temes(temes_nets or [t for t in temes_crus if t], arts)
             if not alb and arts:
                 alb, pais_ap = so.busca_per_temes(temes_nets or [t for t in temes_crus if t])
+            if not alb:     # senzill de 2 temes: amb l'artista de la carpeta o dels arxius (09/12/2026)
+                alb, pais_ap = so.busca_per_temes(temes_nets or [t for t in temes_crus if t], senzill=art_temes or a_c)
             if alb:
                 ap_temes = (alb, pais_ap)
                 t_ap = re.sub(r'\s+-\s+(EP|Single)$', '', alb.get('collectionName') or '', flags=re.I).strip()
@@ -2694,6 +2700,43 @@ def rellegeix_ajuntades():
     fetes['rellegeix_ajuntades'] = AVUI
     desa('migracions.json', fetes)
     log(f'Carpetes ajuntades: {n} fitxes tornaran a llegir els temes dels arxius')
+
+
+def titols_grup_featuring():
+    """Un sol cop (09/12/2026, «Levee Walkers Featuring Jaz Coleman»): discos identificats amb una edició de Discogs
+    que té el nom del grup per títol. Si el títol el va posar el programa i la versió principal en té un altre
+    («Freedom Song / Tears For The West»), passa a aquest (`DG.release()` ja el dona) i la carpeta es reanomena."""
+    fetes = llegeix('migracions.json', {})
+    if fetes.get('titols_grup_featuring'):
+        return
+    discs = llegeix('discs.json', [])
+    artistes = llegeix('artistes.json', {})
+    canvis = {}
+    for d in discs:
+        art = artistes.get(str(d.get('artista')), '')
+        m = re.search(r'/release/(\d+)', (d.get('fonts') or {}).get('Discogs') or '')
+        if not (m and art and 'titol' in (d.get('auto') or [])):
+            continue
+        if not re.match(r'^\s*' + re.escape(art) + r'\s*(?:$|(?:feat(?:uring)?\.?|ft\.)\s)', d.get('titol') or '', re.I):
+            continue
+        try:
+            nou = (DG.release(m.group(1)) or {}).get('titol') or ''
+        except Exception:
+            nou = ''
+        if nou and N(nou) != N(d.get('titol')):
+            canvis[d['id']] = (art, nou)
+    if canvis:
+        with comu.BLOC:
+            frescos = llegeix('discs.json', [])
+            for d in frescos:
+                if d.get('id') in canvis:
+                    art, nou = canvis[d['id']]
+                    corregeix_titol(d, nou, art)
+                    d.pop('fmt_m', None)
+            desa('discs.json', frescos)
+    fetes['titols_grup_featuring'] = AVUI
+    desa('migracions.json', fetes)
+    log(f'Títols amb el nom del grup: {len(canvis)} discos amb el títol de la versió principal de Discogs')
 
 
 def artistes_minuscules():
@@ -4764,6 +4807,10 @@ def main():
             artistes_minuscules()
         except Exception as e:
             log(f'Artistes en minúscules: error {e!r}')
+        try:
+            titols_grup_featuring()
+        except Exception as e:
+            log(f'Títols amb el nom del grup: error {e!r}')
         fets = 0
         if a.mode == 'disc' and a.id:
             try:

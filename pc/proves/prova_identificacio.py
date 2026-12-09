@@ -125,7 +125,9 @@ CASOS = [
     # amb arxius «pod; Levee Walkers-12-Freedom Song»; carpeta sense el grup amb 4 dels 11 temes (.m4a). El títol del
     # senzill de Levee Walkers no es comprova (None): el que digui la font, però ha de ser de Levee Walkers.
     ('almighty, the - 1993 powertrippin', 'almighty, the - 1993 powertrippin', 'The Almighty', "Powertrippin'"),
-    ('year P-Q', 'year P-Q', 'Levee Walkers', None),
+    ('year P-Q', 'year P-Q', 'Levee Walkers', 'Freedom Song / Tears For The West'),
+    # 09/12/2026: senzill de 2 temes amb convidat a Discogs («Levee Walkers Featuring Ayron Jones»)
+    ('Levee Walkers (2017)', 'Levee Walkers (2017)', 'Levee Walkers', 'All Things Fade Away'),
     # Apple Music pot tenir aquests 4 temes com a EP propi («Stagger Lee»): només es comprova l'artista
     ('Stagger Lee', 'Stagger Lee', 'Marc Broussard', None),
 ]
