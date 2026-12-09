@@ -104,7 +104,7 @@ def temes_album(id_album, pais):
     return [r['trackName'] for r in temes]
 
 
-def busca_per_temes(temes, artistes=()):
+def busca_per_temes(temes, artistes=(), senzill=None):
     """Disc nou que no és a Discogs (ni per artista i títol ni pels temes): el disc d'Apple Music que té els temes de
     la carpeta (08/12/2026, carpeta «Stagger Lee» sense el nom del grup: 4 temes de Marc Broussard). Es busquen els 3
     temes més característics (3 consultes, 3,1 s entre consultes) i es comproven els discos que hi surten més:
@@ -112,8 +112,13 @@ def busca_per_temes(temes, artistes=()):
     disc incomplet, TOTS els temes de la carpeta (4 o més). No valen recopilatoris («Various Artists», «Best of»…) ni
     dos discos diferents que hi encaixin igual. Torna (disc, país) o (None, None)."""
     meus = [t for t in temes or [] if NT(t)]
-    if len(meus) < 3:
+    # un senzill de 2 temes (09/12/2026, «Levee Walkers (2017)»): només amb l'artista de la carpeta o dels arxius
+    # (`senzill`), i el disc d'Apple Music ha de ser d'aquest artista i tenir exactament aquests 2 temes
+    dos = len(meus) == 2 and bool(senzill and N(senzill))
+    if len(meus) < 3 and not dos:
         return None, None
+    if dos:
+        artistes = [senzill]
     generic = re.compile(r'^(intro|outro|interlude|untitled|hiddentrack|bonustrack|track\d*|\d+)$')
     net = lambda t: re.sub(r'\s+', ' ', re.sub(r'\s*[\(\[][^\(\)\[\]]*[\)\]]?', ' ', str(t))).strip() or str(t)
     noms = list({NT(net(t)): net(t) for t in meus if not generic.match(NT(t))}.values())
@@ -135,7 +140,7 @@ def busca_per_temes(temes, artistes=()):
                     vist.add(cid)
                     punts[cid] = punts.get(cid, 0) + 1
                     mostra.setdefault(cid, r)
-        cands = sorted((c for c in punts if punts[c] >= min(2, len(noms))), key=lambda c: -punts[c])[:5]
+        cands = sorted((c for c in punts if punts[c] >= (1 if dos else min(2, len(noms)))), key=lambda c: -punts[c])[:5]
         bons = []
         for c in cands:
             r = mostra[c]
@@ -146,6 +151,10 @@ def busca_per_temes(temes, artistes=()):
             if not seus:
                 continue
             iguals = len(comu.aparella_temes(meus, seus))
+            if dos:
+                if iguals == 2 and len(seus) == 2 and comu.mateix_artista(r.get('artistName') or '', senzill):
+                    bons.append((1.0, r))
+                continue
             if (iguals >= 3 and iguals >= 0.6 * len(meus) and iguals >= 0.6 * len(seus)) or \
                     (len(meus) >= 4 and iguals == len(meus)):
                 bons.append((round(iguals / max(len(meus), len(seus)), 3), r))

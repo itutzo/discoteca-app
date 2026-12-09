@@ -581,7 +581,8 @@ class Discogs:
             # un recopilatori; i un senzill de 2 temes, si l'artista és el de la carpeta i té exactament aquests 2
             compil = lambda r: any('compil' in str(x).lower() for x in (r.get('desc') or []) + (r.get('formats') or []))
             sencer = lambda i, s, r: (len(meus) >= 4 and i == len(meus) and len(s) >= i and not compil(r)) or \
-                (len(meus) == 2 and i == 2 and len(s) == 2 and any(comu.mateix_artista(r.get('artista'), a) for a in arts_ok))
+                (len(meus) == 2 and i == 2 and len(s) == 2 and any(comu.mateix_artista(r.get('artista'), a)
+                    or comu.mateix_artista(comu.artista_principal(r.get('artista')), a) for a in arts_ok))
             encaixa = lambda i, s, r=None: (i >= 3 and i >= TEMES_IGUALS * len(meus) and i >= TEMES_IGUALS * len(s)) \
                 or (r is not None and sencer(i, s, r))
             if k[0] == 'm' and not encaixa(iguals, seus, rel):

@@ -422,7 +422,7 @@ def parteix_carpeta(nom, net=True):
 
 # versió de la manera d'identificar els discos: si es canvia, tots els pendents es tornen a buscar a la passada següent
 # (sense esperar els 30 dies entre intents). 14/11/2026: país al final, parèntesis al final, artista i títol girats.
-IDENT_VERSIO = '2026-12-08'           # 08/12/2026: any davant del títol, discos incomplets, Apple Music pels temes
+IDENT_VERSIO = '2026-12-09'           # 09/12/2026: senzills de 2 temes a Apple Music; abans 08/12: any davant del títol, discos incomplets, Apple Music pels temes
 
 # notes entre parèntesis o claudàtors amb comes al nom de l'artista d'una carpeta baixada: no són del nom del grup
 # («Grease Helmet (FIN,pre-Ajattara,Amorphis,Amoral) [glam,hard-rock]» és «Grease Helmet», 14/11/2026)
@@ -1943,6 +1943,10 @@ def completa(d, artistes, estils_meus):
         except Exception as e:
             log(f'  Discogs (per temes): error {e!r}')
         if dg:
+            # un senzill amb convidat («Levee Walkers, Ayron Jones»): l'artista és el de la carpeta, sense el convidat
+            princ = comu.artista_principal(dg.get('artista'))
+            if princ and N(princ) != N(dg.get('artista')) and any(comu.mateix_artista(princ, a) for a in arts if N(a)):
+                dg = dict(dg, artista=princ)
             nom_art, titol = identificat_per_temes(d, dg, nom_art, artistes)
             auto |= {'artista', 'titol'}
             canvis.append('titol')
@@ -2189,6 +2193,8 @@ def completa(d, artistes, estils_meus):
             alb, pais_ap = so.busca_per_temes(temes_nets or [t for t in temes_crus if t], arts)
             if not alb and arts:
                 alb, pais_ap = so.busca_per_temes(temes_nets or [t for t in temes_crus if t])
+            if not alb:     # senzill de 2 temes: amb l'artista de la carpeta o dels arxius (09/12/2026)
+                alb, pais_ap = so.busca_per_temes(temes_nets or [t for t in temes_crus if t], senzill=art_temes or a_c)
             if alb:
                 ap_temes = (alb, pais_ap)
                 t_ap = re.sub(r'\s+-\s+(EP|Single)$', '', alb.get('collectionName') or '', flags=re.I).strip()
