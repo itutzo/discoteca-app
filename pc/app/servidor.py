@@ -174,6 +174,12 @@ class Handler(BaseHTTPRequestHandler):
         if p.startswith('/api/recs/'):
             recs = llegeix('recs.json', {})
             return self._json(recs.get(p.rsplit('/', 1)[1]) or {})
+        if p == '/api/descarregar':
+            try:
+                comu.aplica_canvis_mobil()
+            except Exception as e:
+                log(f'Error incorporant canvis del mòbil: {e!r}')
+            return self._json(llegeix('descarregar.json', []))
         if p == '/api/ignorats':
             return self._json(llegeix('ignorats.json', {'artistes': [], 'discos': []}))
         if p == '/api/estat':
@@ -266,6 +272,12 @@ class Handler(BaseHTTPRequestHandler):
                     arts[k] = nom
                     desa('artistes.json', arts)
                 return self._json({'ok': True, 'id': k})
+            if p == '/api/descarregar':
+                x = json.loads(self._body())
+                with BLOC:
+                    L = comu.aplica_descarregar(llegeix('descarregar.json', []), x)
+                    desa('descarregar.json', L)
+                return self._json({'ok': True})
             if p == '/api/ignora':
                 x = json.loads(self._body())
                 with BLOC:

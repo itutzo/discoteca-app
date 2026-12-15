@@ -793,6 +793,31 @@ def marca_reanomena_artista(discs, id_art):
     return n
 
 
+def aplica_descarregar(llista, c):
+    """Bandes per descarregar (dades/descarregar.json): afegeix, canvia o esborra una nota.
+    c = {id, nom, nota, estat ('pendent'/'baixat'), esborra, quan}. Mateixa regla que aplicaDesc() de la pàgina."""
+    ara = c.get('quan') or time.strftime('%Y-%m-%dT%H:%M:%S')
+    i = next((n for n, x in enumerate(llista) if x.get('id') == c.get('id')), None)
+    if c.get('esborra'):
+        if i is not None:
+            llista.pop(i)
+        return llista
+    if not c.get('id'):
+        return llista
+    if i is None:
+        if not str(c.get('nom') or '').strip():
+            return llista
+        llista.append({'id': c['id'], 'creat': ara})
+        i = len(llista) - 1
+    x = llista[i]
+    for k in ('nom', 'nota', 'estat'):
+        if c.get(k) is not None:
+            x[k] = str(c[k]).strip() if k == 'nom' else c[k]
+    x.setdefault('estat', 'pendent')
+    x['act'] = ara
+    return llista
+
+
 def aplica_canvis_mobil():
     """Incorpora al catàleg els canvis fets des del mòbil (dades\\mobil\\*.json) i després els esborra."""
     carpeta = os.path.join(DADES, 'mobil')
@@ -805,6 +830,7 @@ def aplica_canvis_mobil():
         discs = llegeix('discs.json', [])
         arts = llegeix('artistes.json', {})
         ig = llegeix('ignorats.json', {'artistes': [], 'discos': []})
+        desc = None
         fets = []
         for f in fitxers:
             try:
@@ -824,6 +850,10 @@ def aplica_canvis_mobil():
                         if d['carpeta'] not in L:
                             L.append(d['carpeta'])
                 discs = [d for d in discs if str(d.get('id')) != str(c['id'])]
+            elif t == 'descarregar':
+                if desc is None:
+                    desc = llegeix('descarregar.json', [])
+                aplica_descarregar(desc, c)
             elif t == 'ignora':
                 L = ig.setdefault(c.get('llista', 'artistes'), [])
                 if c.get('clau') and c['clau'] not in L:
@@ -846,6 +876,8 @@ def aplica_canvis_mobil():
             desa('artistes.json', arts)
             desa('ignorats.json', ig)
             desa('discs.json', discs)
+            if desc is not None:
+                desa('descarregar.json', desc)
             for f in fets:
                 try:
                     os.remove(os.path.join(carpeta, f))

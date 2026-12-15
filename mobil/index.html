@@ -114,6 +114,8 @@ ul.disc{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:re
 ul.disc .ign{border:0;background:none;color:var(--muted);cursor:pointer;margin-left:6px;padding:2px 6px;border-radius:4px;font-size:13px}
 ul.disc .ign:hover{color:var(--accent);background:var(--accent-soft)}
 ul.disc.recs li{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:8px 0}
+ul.disc.descs{grid-template-columns:1fr}ul.disc.descs .dn{min-width:0;flex:1}ul.disc.descs .dnota{margin-top:4px;font-size:14px;white-space:normal;overflow-wrap:anywhere}ul.disc.descs .dnota a{font-weight:400;text-decoration:underline}
+.dbt{display:flex;gap:6px;align-items:center;flex-wrap:wrap}form.edit.desc{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:8px}
 ul.disc.recs .rq{font-size:12.5px}
 .chip.recbtn{border-color:var(--accent);color:var(--accent);font-weight:600}
 .chip.recbtn:hover{background:var(--accent-soft)}
@@ -242,6 +244,7 @@ fieldset.sups input{width:auto}
         <button class="chip" type="button" data-sup="anydif" aria-pressed="false" title="Discos on l'any de la fitxa no és el de l'original">Any diferent</button>
         <button class="chip recbtn" type="button" id="recsBtn" title="Recomanacions generals segons el teu perfil">★ Recomanacions</button>
         <button class="chip recbtn" type="button" id="esferaBtn" title="Esfera 3D: bandes unides pels músics que comparteixen">◉ Esfera de bandes</button>
+        <button class="chip recbtn" type="button" id="descBtn" title="Notes de les bandes que t'interessa descarregar">📝 Per descarregar</button>
       </div>
       <select id="fEstil" aria-label="Estil"><option value="">Tots els estils</option></select>
       <select id="fNota" aria-label="Classificació mínima">
@@ -425,6 +428,11 @@ const api = async (path, opts) => {
     if(!cacheRecs) cacheRecs = llegeixJSON('/dades/recs.json', {});
     return (await cacheRecs)[decodeURIComponent(p.slice(10))] || {};
   }
+  if(p === '/api/descarregar'){
+    const L = await llegeixJSON('/dades/descarregar.json', []);
+    for(const c of canvisMobil) if(c?.tipus === 'descarregar') aplicaDesc(L, c);
+    return L;
+  }
   if(p === '/api/ignorats') return cacheIgnorats || {artistes: [], discos: []};
   if(p === '/api/caratula'){
     const id = u.searchParams.get('id');
@@ -454,6 +462,7 @@ const postJSON = async (path, obj) => {
     await desaCanvi({tipus: 'artista', id, nom: obj.nom});
     return {ok: true, id};
   }
+  if(path === '/api/descarregar'){ await desaCanvi({...obj, tipus: 'descarregar'}); return {ok: true}; }
   if(path === '/api/ignora'){ await desaCanvi({tipus: 'ignora', llista: obj.tipus, clau: obj.clau}); return {ok: true}; }
   throw new Error('no disponible al mòbil');
 };
@@ -722,7 +731,7 @@ function openSheet(id, edit=false){
   $('#sheet').hidden = false; $('#scrim').hidden = false; document.body.style.overflow='hidden';
   editing ? renderForm() : renderSheet();
 }
-function closeSheet(){ recsOpen = false; $('#sheet').hidden = true; $('#scrim').hidden = true; document.body.style.overflow=''; current=null; editing=false; }
+function closeSheet(){ recsOpen = false; descOpen = false; $('#sheet').hidden = true; $('#scrim').hidden = true; document.body.style.overflow=''; current=null; editing=false; }
 function fact(k, v){ return v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : ''; }
 // quina edició és la de la carpeta (camp `versio`, el posa completar.py): «Reedició 2009 · Rock Candy · UK · CD, Remastered · 2 temes extra»
 function versioText(d){
@@ -1068,6 +1077,79 @@ async function ignora(tipus, clau){
   if(recsOpen && !$('#sheet').hidden) obreRecs();
   toast('D\'acord, no te\'l tornaré a proposar');
 }
+/* ---------- Bandes per descarregar: notes de les bandes que t'interessa baixar ---------- */
+let descOpen = false, descLlista = null, descEdita = null;
+const descarregar = async () => descLlista || (descLlista = await api('/api/descarregar').catch(() => []));
+// mateixa regla que comu.aplica_descarregar() del PC
+function aplicaDesc(L, c){
+  const ara = c.quan || new Date().toISOString(), i = L.findIndex(x => x.id === c.id);
+  if(c.esborra){ if(i >= 0) L.splice(i, 1); return L; }
+  if(!c.id) return L;
+  let x = L[i];
+  if(!x){ if(!String(c.nom || '').trim()) return L; x = {id: c.id, creat: ara}; L.push(x); }
+  for(const k of ['nom', 'nota', 'estat']) if(c[k] != null) x[k] = k === 'nom' ? String(c[k]).trim() : c[k];
+  x.estat = x.estat || 'pendent'; x.act = ara;
+  return L;
+}
+async function canviDesc(c){
+  try{ await postJSON('/api/descarregar', c); }catch{ toast('No s\'ha pogut desar.'); return false; }
+  aplicaDesc(await descarregar(), c);
+  return true;
+}
+const notaHTML = s => esc(s).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>').replace(/\n/g, '<br>');
+async function obreDesc(){
+  const sh = $('#sheet'); current = null; editing = false; recsOpen = false; descOpen = true;
+  sh.hidden = false; $('#scrim').hidden = false; document.body.style.overflow = 'hidden';
+  const L = await descarregar(); if(!descOpen) return;
+  const ed = descEdita && L.find(x => x.id === descEdita);
+  const T = jaTinc();
+  const ordena = A => [...A].sort((a, b) => String(b.act || '').localeCompare(String(a.act || '')));
+  const P = ordena(L.filter(x => x.estat !== 'baixat')), B = ordena(L.filter(x => x.estat === 'baixat'));
+  const item = x => `<li class="desc"><div class="dn"><button class="link" type="button" data-info="${esc(x.nom)}">${esc(x.nom)}</button>
+      ${T.artista(x.nom) ? '<span class="tag nou" title="Ja hi ha discos d\'aquesta banda a la discoteca">Ja la tens</span>' : ''}
+      <span class="who2">${esc(String(x.creat || '').slice(0, 10).split('-').reverse().join('/'))}</span>
+      ${x.nota ? `<div class="dnota">${notaHTML(x.nota)}</div>` : ''}</div>
+    <div class="dbt"><button class="btn ghost" type="button" data-desc-estat="${esc(x.id)}" title="${x.estat === 'baixat' ? 'Torna-la a la llista per baixar' : 'Ja l\'he baixada'}">${x.estat === 'baixat' ? '↺ Per baixar' : '✓ Baixada'}</button>
+      <button class="btn ghost" type="button" data-desc-edita="${esc(x.id)}">Edita</button>
+      <button class="ign" type="button" data-desc-esborra="${esc(x.id)}" title="Esborra la nota">✕</button></div></li>`;
+  sh.innerHTML = `<div class="bar"><button class="btn ghost" type="button" data-close>← Tanca</button></div>
+  <div class="body"><h2 id="sheetTitle" class="brand" style="margin-bottom:12px">Bandes per descarregar</h2>
+  <form class="edit desc" id="descForm" autocomplete="off">
+    <label>Banda<input name="nom" required maxlength="120" value="${esc(ed?.nom || '')}" placeholder="Nom de la banda"></label>
+    <label>Notes<textarea name="nota" rows="${ed?.nota ? Math.min(12, ed.nota.split('\n').length + 2) : 3}" placeholder="Per què t'interessa, quins discos, bandes semblants…">${esc(ed?.nota || '')}</textarea></label>
+    <div class="dbt"><button class="btn primary" type="submit">${ed ? 'Desa' : 'Afegeix'}</button>${ed ? '<button class="btn ghost" type="button" data-desc-cancel>Cancel·la</button>' : ''}</div>
+  </form>
+  <h3 class="sec">Per baixar · ${P.length}</h3>
+  ${P.length ? `<ul class="disc recs descs">${P.map(item).join('')}</ul>` : '<p class="who2">No tens cap banda apuntada. Escriu-ne el nom a dalt.</p>'}
+  ${B.length ? `<details style="margin-top:12px"><summary class="who2">Ja baixades · ${B.length}</summary><ul class="disc recs descs">${B.map(item).join('')}</ul></details>` : ''}
+  <p class="who2" style="margin-top:16px">El nom obre la biografia. «Ja la tens» vol dir que a la discoteca ja hi ha algun disc d'aquesta banda.</p></div>`;
+  if(ed) $('#descForm [name=nom]').focus();
+}
+document.addEventListener('submit', async e => {
+  if(e.target.id !== 'descForm') return;
+  e.preventDefault();
+  const f = e.target, nom = f.nom.value.trim(), nota = f.nota.value.trim();
+  if(!nom) return;
+  const L = await descarregar();
+  let id = descEdita;
+  if(!id){   // si ja hi és (escrit de qualsevol manera), s'hi afegeix la nota en lloc de repetir-la
+    const k = new Set(claus(nom)), ja = L.find(x => claus(x.nom).some(c => k.has(c)));
+    if(ja){ id = ja.id; if(!(await canviDesc({id, nota: [ja.nota, nota].filter(Boolean).join('\n'), estat: 'pendent'}))) return; descEdita = null; toast(`«${ja.nom}» ja hi era: he afegit la nota`); obreDesc(); return; }
+    id = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  }
+  if(!(await canviDesc(descEdita ? {id, nom, nota} : {id, nom, nota, estat: 'pendent'}))) return;
+  descEdita = null; toast('Desat'); obreDesc();
+});
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-desc-estat],[data-desc-edita],[data-desc-esborra],[data-desc-cancel]'); if(!t) return;
+  const L = await descarregar();
+  if(t.hasAttribute('data-desc-cancel')){ descEdita = null; obreDesc(); return; }
+  if(t.dataset.descEdita){ descEdita = t.dataset.descEdita; obreDesc(); $('#sheet .body')?.scrollIntoView(); return; }
+  if(t.dataset.descEstat){ const x = L.find(y => y.id === t.dataset.descEstat); if(x && await canviDesc({id: x.id, estat: x.estat === 'baixat' ? 'pendent' : 'baixat'})) obreDesc(); return; }
+  if(t.dataset.descEsborra){ const x = L.find(y => y.id === t.dataset.descEsborra); if(!x || !confirm(`Vols esborrar la nota de «${x.nom}»?`)) return;
+    if(await canviDesc({id: x.id, esborra: true})){ if(descEdita === x.id) descEdita = null; obreDesc(); } }
+});
+
 const tok2 = s => norm(s).replace(/^the\s+|,\s*the$/,'').replace(/[^a-z0-9]/g,'');
 // «Ja el tinc?»: compara noms d'artista i títols de manera tolerant («&» = «and», sense «The», sense notes
 // d'edició entre parèntesis, «A / B», «feat.», «& The Band»…), perquè no es recomanin discos que ja són a la discoteca.
@@ -1811,6 +1893,7 @@ document.addEventListener('click', e => {
   if(t.dataset.open != null){ openSheet(t.dataset.open); return; }
   if(t.id === 'recsBtn'){ obreRecs(); return; }
   if(t.id === 'esferaBtn'){ obreEsfera(); return; }
+  if(t.id === 'descBtn'){ descEdita = null; obreDesc(); return; }
   if(t.dataset.ign){ ignora(t.dataset.ign, t.dataset.clau); return; }
   if(t.dataset.run){ t.closest('details')?.removeAttribute('open'); run(t.dataset.run, t.dataset.id); return; }
   if(t.hasAttribute('data-close') || t.hasAttribute('data-cancel')){ current && t.hasAttribute('data-cancel') ? (editing=false, renderSheet()) : closeSheet(); return; }
