@@ -130,6 +130,10 @@ CASOS = [
     ('Levee Walkers (2017)', 'Levee Walkers (2017)', 'Levee Walkers', 'All Things Fade Away'),
     # Apple Music pot tenir aquests 4 temes com a EP propi («Stagger Lee»): només es comprova l'artista
     ('Stagger Lee', 'Stagger Lee', 'Marc Broussard', None),
+    # 17/12/2026 («no troba 2»): arxius «# 01 Dogfood Sandwich» (marca «#» davant del número) en una carpeta amb un nom
+    # que no és ni el grup ni el disc (Loveslug «Beef Jerky», 1990); i carpeta «1995 - Reloaded» sense el grup
+    ('On The Turn', 'On The Turn', 'Loveslug', 'Beef Jerky'),
+    ('1995 - Reloaded', 'Green Apple Quick Step - 1995 - Reloaded', 'Green Apple Quick Step', 'Reloaded'),
 ]
 
 

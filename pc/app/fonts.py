@@ -620,6 +620,12 @@ class Discogs:
         millor[1]['per_temes'] = True
         return millor[1]
 
+    def caratules_master(self, master_id):
+        """Les imatges de la versió principal d'un disc (la principal primer): per si cap imatge de l'edició no es pot
+        baixar (17/12/2026)."""
+        m = self.api(f'/masters/{master_id}') or {}
+        return [i['uri'] for i in sorted(m.get('images', []), key=lambda i: i.get('type') != 'primary') if i.get('uri')]
+
     def release(self, rid):
         rel = self.api(f'/releases/{rid}')
         if not rel:
@@ -636,6 +642,9 @@ class Discogs:
                'artista_id': (rel.get('artists') or [{}])[0].get('id'),
                'titol': rel.get('title', ''),
                'caratula': next((i['uri'] for i in rel.get('images', []) if i.get('type') == 'primary'), (rel.get('images') or [{}])[0].get('uri')),
+               # totes les imatges, la principal primer: si una no es pot baixar, es prova la següent (17/12/2026)
+               'caratules': [i['uri'] for i in sorted(rel.get('images', []), key=lambda i: i.get('type') != 'primary')
+                             if i.get('uri')],
                'credits': [(re.sub(r'\s*\(\d+\)$', '', x['name']), x.get('role', '')) for x in rel.get('extraartists', [])],
                'temes': [{'n': t.get('position', ''), 'titol': t.get('title', ''), 'durada': t.get('duration', ''),
                           'compositors': [re.sub(r'\s*\(\d+\)$', '', e['name']) for e in t.get('extraartists', [])
@@ -1020,8 +1029,26 @@ def apple(artista, titol):
     return out
 
 
+_motiu_desc = {}
+
+
 def descarrega(url):
     try:
-        return get(url, binari=True)
-    except Exception:
+        b = get(url, binari=True)
+        if b is None:
+            _motiu_desc[url] = 'no existeix (404)'
+        return b
+    except Exception as e:
+        _motiu_desc[url] = repr(e)
         return None
+
+
+def motiu_descarrega(url, b):
+    """Per què no s'ha pogut fer servir una imatge baixada (per al registre; 17/12/2026)."""
+    host = urllib.parse.urlparse(url or '').netloc
+    if b:
+        tipus = 'PNG' if b[:4] == b'\x89PNG' else 'WebP' if b[8:12] == b'WEBP' else 'GIF' if b[:3] == b'GIF' else \
+            'HTML' if b.lstrip()[:1] == b'<' else f'{b[:4]!r}'
+        return f'{host}: no és JPEG ({tipus}, {len(b)} bytes)'
+    return f"{host}: {_motiu_desc.pop(url, 'sense resposta')}"
+
