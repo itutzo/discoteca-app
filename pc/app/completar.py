@@ -422,7 +422,7 @@ def parteix_carpeta(nom, net=True):
 
 # versió de la manera d'identificar els discos: si es canvia, tots els pendents es tornen a buscar a la passada següent
 # (sense esperar els 30 dies entre intents). 14/11/2026: país al final, parèntesis al final, artista i títol girats.
-IDENT_VERSIO = '2026-12-09'           # 09/12/2026: senzills de 2 temes a Apple Music; abans 08/12: any davant del títol, discos incomplets, Apple Music pels temes
+IDENT_VERSIO = '2026-12-17'           # 17/12/2026: marca «# 01» davant del número de pista; abans 09/12/2026: senzills de 2 temes a Apple Music; abans 08/12: any davant del títol, discos incomplets, Apple Music pels temes
 
 # notes entre parèntesis o claudàtors amb comes al nom de l'artista d'una carpeta baixada: no són del nom del grup
 # («Grease Helmet (FIN,pre-Ajattara,Amorphis,Amoral) [glam,hard-rock]» és «Grease Helmet», 14/11/2026)
@@ -2159,11 +2159,16 @@ def completa(d, artistes, estils_meus):
     # 5. Caràtula
     if not d.get('caratula'):
         provades = 0
-        for url in [(am or {}).get('caratula'), (dg or {}).get('caratula'), (mb or {}).get('caratula')]:
-            if not url:
-                continue
+        motius = []
+        # totes les imatges de l'edició de Discogs (no només la principal) i, si cap no es pot baixar, la de la versió
+        # principal (17/12/2026, «Reloaded» de Green Apple Quick Step: Discogs en té portada però no es baixava)
+        urls = [(am or {}).get('caratula')] + list((dg or {}).get('caratules') or [(dg or {}).get('caratula')]) \
+            + [(mb or {}).get('caratula')]
+        for url in dict.fromkeys(u for u in urls if u):
             provades += 1
             b = fonts.descarrega(url)
+            if not (b and b[:3] == b'\xff\xd8\xff'):
+                motius.append(fonts.motiu_descarrega(url, b))
             if b and b[:3] == b'\xff\xd8\xff':
                 with open(os.path.join(comu.CARATULES, f"{d['id']}.jpg"), 'wb') as f:
                     f.write(b)
@@ -2171,8 +2176,25 @@ def completa(d, artistes, estils_meus):
                 d['cv'] = int(time.time())
                 auto.add('caratula'); canvis.append('caratula')
                 break
+        if provades and not d.get('caratula') and (dg or {}).get('master_id'):
+            try:
+                for url in DG.caratules_master(dg['master_id']):
+                    if url in urls:
+                        continue
+                    b = fonts.descarrega(url)
+                    if b and b[:3] == b'\xff\xd8\xff':
+                        with open(os.path.join(comu.CARATULES, f"{d['id']}.jpg"), 'wb') as f:
+                            f.write(b)
+                        d['caratula'] = True
+                        d['cv'] = int(time.time())
+                        auto.add('caratula'); canvis.append('caratula')
+                        break
+                    motius.append(fonts.motiu_descarrega(url, b))
+            except Exception as e:
+                motius.append(repr(e))
         if provades and not d.get('caratula'):
             fallades.add('caràtula')        # la font en té, però la descàrrega ha fallat
+            log(f"  Caràtula: no s'ha pogut baixar ({'; '.join(dict.fromkeys(motius))[:300]})")
     # si cap font no en té (Discogs sense imatges, Cover Art Archive buit), la portada d'Apple Music (05/12/2026)
     # i també si el disc no és a cap font (ni Discogs ni MusicBrainz) però sí a Apple Music: llavors, a més del mateix
     # artista i títol, ha de tenir el mateix any i el mateix nombre de temes (07/12/2026, Wiser Time «All Fired Up»)
@@ -3391,8 +3413,17 @@ def disc_pista(nom):
     return int(m.group(1)) if m and 1 <= int(m.group(1)) <= 20 else None
 
 
+# marca de número de pista davant del nom: «# 01 Dogfood Sandwich», «#07 - …», «Track 03 - …», «Pista 12 …», «Nº 4. …»
+# (17/12/2026, carpeta «On The Turn» de Loveslug). Només si el número té 2 o 3 xifres o porta separador, perquè «#1 Crush»
+# o «#9 Dream» (títols de cançó) es quedin igual.
+MARCA_PISTA = re.compile(r'^\s*(?:#|№|N[º°]\.?|No\.|Track|Pista|Tr\.)\s*(\d{1,3})\s*([-–—.:)]?)\s*(\S.*)$', re.I)
+
+
 def num_titol(nom):
     nom = comu.sep_guions_baixos(nom)     # «Sponge_Recuerda Tu Muerte_01_Beef Relief» (05/12/2026)
+    m = MARCA_PISTA.match(nom)
+    if m and (len(m.group(1)) >= 2 or m.group(2)):
+        return m.group(1).lstrip('0') or '0', m.group(3).strip()
     m = DISC_PISTA.match(nom)
     if m and 1 <= int(m.group(1)) <= 20:
         return m.group(2).lstrip('0') or '0', m.group(3).strip()

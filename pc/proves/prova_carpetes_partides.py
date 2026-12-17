@@ -146,6 +146,9 @@ comprova(('The almighty', 'powertrippin') in C.variants_cerca('almighty, the', '
 comprova(C.num_titol('pod; Levee Walkers-12-Freedom Song (feat. Jaz Coleman)') == ('12', 'Freedom Song (feat. Jaz Coleman)'),
          '«pod; Levee Walkers-12-Freedom Song»: pista 12')
 comprova(C.num_titol('Blink-182-Dammit')[0] == '' and C.num_titol('Catch-22-Live')[0] == '', '«Blink-182-…», «Catch-22-Live»: sense pista')
+comprova(C.num_titol('# 01 Dogfood Sandwich') == ('1', 'Dogfood Sandwich') and C.num_titol('#07 - Buttbuster') == ('7', 'Buttbuster')
+         and C.num_titol('Track 03 - Song') == ('3', 'Song'), '«# 01 Títol», «Track 03 - …»: marca davant de la pista (17/12)')
+comprova(C.num_titol('#1 Crush')[0] == '' and C.num_titol('#9 Dream')[0] == '', '«#1 Crush», «#9 Dream»: títols, sense pista')
 comprova(C.num_titol('Artista - Disc - 03 - Títol') == ('3', 'Títol') and C.num_titol('01 Stagger Lee') == ('1', 'Stagger Lee'),
          'noms normals: com abans')
 # 9) després d'ajuntar, la fitxa torna a llegir els temes (si els va posar el programa)
