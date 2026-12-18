@@ -1032,11 +1032,28 @@ def apple(artista, titol):
 _motiu_desc = {}
 
 
+def _es_webp(b):
+    return bool(b) and b[:4] == b'RIFF' and b[8:12] == b'WEBP'
+
+
 def descarrega(url):
+    """Una imatge. Es demana en JPEG: des del desembre de 2026 Discogs (i.discogs.com) envia WebP quan el navegador
+    diu que l'accepta, i les caràtules es desen en JPEG (18/12/2026, Loveslug «Beef Jerky»). Si encara arriba en WebP,
+    es torna a demanar sense imitar el navegador."""
+    acc = {'Accept': 'image/jpeg,image/png;q=0.9,image/*;q=0.5,*/*;q=0.1'}
     try:
-        b = get(url, binari=True)
+        b = get(url, headers=acc, binari=True)
         if b is None:
             _motiu_desc[url] = 'no existeix (404)'
+        elif _es_webp(b):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers=dict(acc, **{'User-Agent': UA})),
+                                            timeout=30) as rr:
+                    b2 = rr.read()
+                if b2[:3] == b'\xff\xd8\xff':
+                    return b2
+            except Exception:
+                pass
         return b
     except Exception as e:
         _motiu_desc[url] = repr(e)
