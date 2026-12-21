@@ -134,6 +134,9 @@ CASOS = [
     # que no és ni el grup ni el disc (Loveslug «Beef Jerky», 1990); i carpeta «1995 - Reloaded» sense el grup
     ('On The Turn', 'On The Turn', 'Loveslug', 'Beef Jerky'),
     ('1995 - Reloaded', 'Green Apple Quick Step - 1995 - Reloaded', 'Green Apple Quick Step', 'Reloaded'),
+    # 21/12/2026: l'any entre parèntesis davant feia de nom del grup («(1994) - 1994 - In The Trees»)
+    ('(1994)  - In The Trees', 'Watchmen, The - 1994 - In The Trees', 'The Watchmen', 'In The Trees'),
+    ('McLaren Furnace Room', 'Watchmen, The - 1993 - McLaren Furnace Room', 'The Watchmen', 'McLaren Furnace Room'),
 ]
 
 

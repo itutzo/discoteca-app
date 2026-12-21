@@ -400,6 +400,11 @@ def parteix_carpeta(nom, net=True):
     # primer pel guió amb espais: a «Lo-Pro - Disintegration Effect» el guionet enganxat és del nom del grup (07/12/2026)
     m = CARPETA.match(nom) or re.match(r'^(.+?)\s+[-–—]\s+()(.+)$', nom) or re.match(r'^(.+?)\s*[-–—]\s*()(.+)$', nom)
     art, any_, tit = (m.group(1).strip(), m.group(2), m.group(3).strip()) if m else (nom, '', nom)
+    # «(1994)  - In The Trees», «[1989] - …»: l'artista és només l'any entre parèntesis; fa d'any, com a
+    # «2009 - Cycle Of Pain», fins que es troba l'artista de veritat (21/12/2026, The Watchmen)
+    if m and net and comu.any_solt(art) and not re.match(r'^\d{4}$', art):
+        art = comu.any_solt(art)
+        any_ = any_ or art
     # «Dag Nasty - Dag With Shawn (2010)»: l'any va a la fitxa i el títol queda net
     t_net, any_p = comu.titol_net(tit)
     if t_net and m:
@@ -525,6 +530,43 @@ def repara_pendents(id_=None):
     return canvis
 
 
+def repara_artista_any(id_=None):
+    """Fitxes de carpetes noves del NAS amb l'any com a nom del grup («(1994)», «[1989]» o «1994», tret d'una carpeta
+    «(1994)  - In The Trees»), encara que ja s'hagin trobat a Discogs: es tornen a completar i `completa()` hi posa
+    l'artista de Discogs (o el busca pel títol i els temes). Un cop cada 30 dies per disc (camp `art_any`). Mai toca
+    un artista escrit per l'Ignasi. 21/12/2026, cas The Watchmen. Torna quants."""
+    with comu.BLOC:
+        discs = llegeix('discs.json', [])
+        artistes = llegeix('artistes.json', {})
+        fets = 0
+        for d in discs:
+            if not str(d.get('id', '')).startswith('nas') or not d.get('carpeta') or d.get('art_id3') \
+                    or 'titol' not in (d.get('auto') or []) and 'artista' not in (d.get('auto') or []):
+                continue
+            if id_ is not None and str(d.get('id')) != str(id_):
+                continue
+            nom = artistes.get(str(d.get('artista')), '')
+            y = comu.any_solt(nom)
+            if not y or (id_ is None and d.get('art_any') and d['art_any'] > (datetime.date.today() - datetime.timedelta(days=30)).isoformat()):
+                continue
+            if nom.strip() != y:
+                d['art_vell'] = d.get('artista')
+                d['artista'] = id_artista(y, artistes)
+            if not d.get('any') and comu.any_valid(y):
+                d['any'] = y
+                d['auto'] = sorted(set(d.get('auto', [])) | {'any'})
+            for k in ('no_trobat', 'proc', 'id_temes', 'art_dg', 'ap_temes'):
+                d.pop(k, None)
+            d['art_any'] = AVUI
+            d['reintenta'] = True
+            fets += 1
+        if fets:
+            desa('discs.json', discs)
+    if fets:
+        log(f"Discos amb l'any com a nom del grup: {fets} es tornen a buscar per posar-hi l'artista bo")
+    return fets
+
+
 def neteja_titol_nou(d):
     """Disc nou encara sense fonts amb el títol tal com venia a la carpeta («Dag With Shawn (2010)», «Can I Say
     (Reissue)»): el títol queda net, l'any va a la fitxa i es torna a buscar. Només si el títol el va posar el
@@ -647,8 +689,10 @@ def etiqueta_mp3(ruta):
 def sense_artista(c):
     """La carpeta no porta l'artista: «2009 - Cycle of Pain» o «In the Red». Torna (any, títol) o None."""
     m = SENSE_ANY.match(c or '')
-    if m and re.match(r'^\d{4}$', m.group(1).strip()):
-        return m.group(1).strip(), m.group(2).strip()
+    if m and comu.any_solt(m.group(1)):
+        # també «(1994)  - In The Trees» (21/12/2026); i «(1994) - 1994 - In The Trees» no deixa l'any al títol
+        y = comu.any_solt(m.group(1))
+        return y, re.sub(r'^' + y + r'\s*[-–—]\s*', '', m.group(2).strip()) or m.group(2).strip()
     if not m and not CARPETA.match(c or ''):
         return '', (c or '').strip()
     return None
@@ -1059,7 +1103,7 @@ def nom_esperat(d, artistes):
     art_nom = (artistes.get(str(d.get('artista')), '') or '').strip()
     any_ = str(d.get('any') or '').strip()
     tit = (d.get('titol') or '').strip()
-    if not art_nom or not tit or not re.match(r'^\d{4}$', any_) or re.match(r'^\d{4}$', art_nom) \
+    if not art_nom or not tit or not re.match(r'^\d{4}$', any_) or comu.any_solt(art_nom) \
             or cancons_soltes(art_nom, tit) or N(art_nom) in VARIOS and N(tit) in VARIOS:
         return None
     art = comu.art_carpeta(nom_carpeta(art_nom))
@@ -1901,6 +1945,11 @@ def completa(d, artistes, estils_meus):
                         break
             except Exception as e:
                 log(f'  Discogs (artista pel títol): error {e!r}')
+    # 1a-bis. trobat a Discogs (temes comprovats) però l'artista de la fitxa és només l'any de la carpeta («(1994)  -
+    # In The Trees»): l'artista passa al de Discogs i la carpeta es reanomenarà (21/12/2026, The Watchmen)
+    if dg and not variant and str(d.get('id', '')).startswith('nas') and comu.any_solt(nom_art) \
+            and not d.get('art_id3') and dg.get('artista') and not comu.any_solt(dg.get('artista')):
+        variant = (nom_art, titol)
     if dg:
         d['dg_ok'] = True       # comprovat amb els temes: la carpeta ja es pot reanomenar amb aquestes dades
     if dg and variant:
@@ -4846,6 +4895,7 @@ def main():
         if a.mode == 'disc' and a.id:
             try:
                 repara_pendents(a.id)       # «Completa aquest disc» també neteja el nom (05/12/2026)
+                repara_artista_any(a.id)
             except Exception as e:
                 log(f'Pendents: error netejant noms {e!r}')
         if a.mode in ('nit', 'tot', 'pendents'):
@@ -4857,6 +4907,10 @@ def main():
                 neteja_artistes_notes()
             except Exception as e:
                 log(f'Artistes amb notes al nom: error {e!r}')
+            try:
+                repara_artista_any()
+            except Exception as e:
+                log(f"Artistes que són un any: error {e!r}")
         if a.mode in ('nit', 'tot', 'pendents', 'disc'):
             fets = tanda('tot' if a.mode == 'nit' else a.mode, a.n, a.id)
             try:
