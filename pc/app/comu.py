@@ -434,6 +434,14 @@ def any_valid(a):
         return False
 
 
+def any_solt(s):
+    """Un «nom» que només és un any, amb parèntesis, claudàtors o signes al voltant («(1989)», «[1994]», «1994»,
+    «- 1994 -»): no és el nom de cap grup (21/12/2026, carpeta «(1994)  - In The Trees» de The Watchmen). Torna l'any
+    o ''."""
+    m = re.fullmatch(r'[\s\(\)\[\]\{\}\-–—_.,;:\'"]*((?:19|20)\d{2})[\s\(\)\[\]\{\}\-–—_.,;:\'"]*', str(s or ''))
+    return m.group(1) if m and any_valid(m.group(1)) else ''
+
+
 def titol_net(t):
     """«Dag With Shawn (2010)» -> («Dag With Shawn», «2010»); «Can I Say (Reissue)» -> («Can I Say», '').
     Treu l'any entre parèntesis o claudàtors del final i les notes d'edició o de format."""
