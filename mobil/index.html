@@ -1075,6 +1075,7 @@ async function ignora(tipus, clau){
   const ig = await ignorats(); ig[tipus].push(clau);
   if(current) loadDiscover(current);
   if(recsOpen && !$('#sheet').hidden) obreRecs();
+  if(tipus === 'artistes' && esf.N.length) esfTreuRec(clau);
   toast('D\'acord, no te\'l tornaré a proposar');
 }
 /* ---------- Bandes per descarregar: notes de les bandes que t'interessa baixar ---------- */
@@ -1550,12 +1551,23 @@ function esfMuntaRecs(L){
     for(const nomA of c.per.keys()){ for(const k of claus(nomA)){ if(perNom.has(k)){ veins.add(perNom.get(k)); break; } } }
     if(!veins.size) continue;
     const i = N.length, s = c.nom.length;
-    N.push({k:'r' + c.k, nom:c.nom, rec:true, deg:0, wmax:0, veins:[], per:[...c.per.keys()], tags:c.tags || [], encaix:c.encaix,
+    N.push({k:'r' + c.k, ck:c.k, nom:c.nom, rec:true, deg:0, wmax:0, veins:[], per:[...c.per.keys()], tags:c.tags || [], encaix:c.encaix,
       jit:[Math.sin(s*7.1)*0.15, Math.cos(s*3.7)*0.15, Math.sin(s*1.3)*0.15]});
     for(const v of veins){ E.push({a:v, b:i, w:1, m:[], rec:true}); N[i].veins.push(E.length-1); N[i].deg++; }
   }
   const p = new Float32Array(3*N.length); p.set(esf.pos.subarray(0, 3*n0)); esf.pos = p;
   esfPosaRecs();
+}
+// una recomanada descartada (✕) desapareix de l'esfera de seguida, sense recalcular la resta
+async function esfTreuRec(clau){
+  const i = esf.N.findIndex(x => x.rec && x.ck === clau);
+  const sel = esf.sel >= 0 && esf.sel !== i ? esf.N[esf.sel].k : null;
+  esf.recsPend = null;
+  const L = await esfAfegeixRecs();
+  esfMuntaRecs(L); esf.top = null; esf.ord = null; esf.P = null; esf.sel = -1;
+  esfFiltra();
+  const j = sel ? esf.N.findIndex(x => x.k === sel) : -1;
+  if(esf.on){ if(j >= 0) esfTria(j, false); else esfTria(-1); }
 }
 function esfColors(){
   const cs = getComputedStyle(document.documentElement), v = k => cs.getPropertyValue(k).trim();
@@ -1722,7 +1734,8 @@ function esfTria(i, centra){
       <h3>${esc(x.nom)}</h3><p class="who2">Recomanada · encara no la tens${x.encaix != null ? ` · ${x.encaix}% d'encaix amb el teu perfil` : ''}</p>
       ${x.tags.length ? `<p>${x.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</p>` : ''}
       <p class="who2">La proposen: ${x.per.map(esc).join(', ')}</p>
-      <p><button class="btn" type="button" data-info="${esc(x.nom)}">Biografia i discografia</button></p>`;
+      <p><button class="btn" type="button" data-info="${esc(x.nom)}">Biografia i discografia</button>
+         <button class="btn ghost" type="button" data-ign="artistes" data-clau="${esc(x.ck)}" title="Descarta-la: no te la tornaré a proposar ni aquí ni a les recomanacions">✕ No m'interessa</button></p>`;
   } else {
     const L = x.veins.map(ei => E[ei]).filter(e => !e.rec && esfVeu(e.a) && esfVeu(e.b)).sort((a, b) => b.w - a.w || esf.N[a.a === i ? a.b : a.a].nom.localeCompare(esf.N[b.a === i ? b.b : b.a].nom));
     const R = x.veins.map(ei => E[ei]).filter(e => e.rec && esfVeu(e.b));
@@ -1736,7 +1749,7 @@ function esfTria(i, centra){
       ${L.length ? `<h4 class="esf-sub">Bandes unides · ${L.length}</h4>` : ''}
       <ul class="esf-l">${L.map(e => { const o = e.a === i ? e.b : e.a;
         return `<li><button class="link" type="button" data-esf="${o}">${esc(esf.N[o].nom)}</button> <span class="esf-w w${Math.min(3, e.w)}">${e.w}</span><br><span class="who2">${e.m.map(m => `<button class="link esf-mu" type="button" data-esf-music="${esc(m)}" title="Mostra només les bandes d'aquest músic">${esc(m)}</button>`).join(', ')}</span></li>`; }).join('')}</ul>
-      ${R.length && esf.recs ? `<p class="who2" style="margin-top:10px">Recomanades a partir d'aquesta banda: ${R.map(e => `<button class="link" type="button" data-esf="${e.b}">${esc(esf.N[e.b].nom)}</button>`).join(', ')}</p>` : ''}`;
+      ${R.length && esf.recs ? `<p class="who2" style="margin-top:10px">Recomanades a partir d'aquesta banda: ${R.map(e => `<button class="link" type="button" data-esf="${e.b}">${esc(esf.N[e.b].nom)}</button><button class="ign" type="button" data-ign="artistes" data-clau="${esc(esf.N[e.b].ck)}" title="No m'interessa: no me la tornis a proposar">✕</button>`).join(', ')}</p>` : ''}`;
   }
   box.hidden = false; box.scrollTop = 0; esfRefresca();
 }
