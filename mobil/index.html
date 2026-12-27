@@ -743,7 +743,7 @@ function versioText(d){
   return p.filter(Boolean).join(' · ');
 }
 // any de l'original: el de Discogs (versió principal) o, si no, el del nom de la carpeta «Artista - 1990 - Títol»
-function anyOriginal(d){ return String(d.versio?.orig || ((d.carpeta || '').match(/ - ((?:19|20)\d{2}) - /) || [])[1] || '').slice(0, 4); }
+function anyOriginal(d){ return String(d.any_ok || d.versio?.orig || ((d.carpeta || '').match(/ - ((?:19|20)\d{2}) - /) || [])[1] || '').slice(0, 4); }
 // l'any de la fitxa no és el de l'original (p. ex. un any de l'Access): s'avisa, no es canvia sol
 function anyDiferent(d){ const o = anyOriginal(d), a = String(d.any || '').slice(0, 4); return !!(o && /^\d{4}$/.test(a) && a !== o); }
 // quina edició tens de cada suport: MP3 (la de la carpeta) i CD i vinil (la teva col·lecció de Discogs)
@@ -821,7 +821,8 @@ function renderSheet(){
     ${d.revisar?'<div class="notice">Completat automàticament: revisa-ho quan puguis. Si tot és correcte, edita i desa per treure aquest avís.</div>':''}
     ${d.estat==='pendent'?'<div class="notice">Pendent de completar: el procés automàtic hi afegirà les dades que falten.</div>':''}
     ${(()=>{ const f = faltaDades(d); if(!f.length) return ''; const ff = (d.font_fallada||[]).join(', '); return ff ? `<div class="notice">Hi falta: ${esc(f.join(', '))}. A l'última passada no ${(d.font_fallada||[]).length>1?'han':'ha'} respost: ${esc(ff)}. Es tornarà a provar sol a la passada següent; no cal prémer «Completa aquest disc».</div>` : `<div class="notice">Hi falta: ${esc(f.join(', '))}. Les fonts automàtiques no ho tenen; es pot omplir a mà amb «Edita».</div>`; })()}
-    ${anyDiferent(d)?`<div class="notice">L'any de la fitxa (${esc(String(d.any).slice(0,4))}) no és el de l'original (${esc(anyOriginal(d))}, segons ${d.versio?.orig?'Discogs':'el nom de la carpeta'}). Si és un error, corregeix-lo amb «Edita»; el programa no el canvia sol.</div>`:''}
+    ${anyDiferent(d)?`<div class="notice">L'any de la fitxa (${esc(String(d.any).slice(0,4))}) no és el de l'original (${esc(anyOriginal(d))}, segons ${d.any_ok?'les fonts':d.versio?.orig?'Discogs':'el nom de la carpeta'}). ${d.any_dub?`Les fonts no coincideixen (${esc(Object.entries(d.any_dub).map(([k,v])=>k+' '+v).join(', '))}): el programa no el canvia sol; si cal, corregeix-lo amb «Edita».`:d.any_ok?'L\'has canviat a mà: es queda el teu.':'El programa el corregirà sol (la fitxa i la carpeta del NAS) quan el comprovi amb Discogs i MusicBrainz.'}</div>`:''}
+    ${d.any_abans!=null&&String(d.any_abans)!==String(d.any||'')&&!anyDiferent(d)?`<div class="notice">Any corregit sol: abans ${esc(String(d.any_abans||'(buit)'))}, ara el de l'original${d.any_fonts?' ('+esc(Object.entries(d.any_fonts).map(([k,v])=>k+' '+v).join(', '))+')':''}.</div>`:''}
     ${d.falten?.length?`<div class="notice">A la carpeta hi falten ${d.falten.length} ${d.falten.length===1?'tema':'temes'} respecte al disc de Discogs: ${esc(d.falten.join(', '))}.</div>`:''}
     ${d.auto?.length?`<div class="notice">Dades omplertes automàticament, per revisar: ${esc(d.auto.map(k=>LABELS[k]||k).join(', '))}.</div>`:''}
     ${d.titol_abans&&d.titol_abans!==d.titol?`<div class="notice">Títol corregit automàticament (era «${esc(d.titol_abans)}»): Discogs té aquest disc amb els mateixos temes i un títol gairebé igual.</div>`:''}
