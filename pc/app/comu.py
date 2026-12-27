@@ -426,6 +426,37 @@ def sense_ids(s):
     return t or s
 
 
+def mida_jpeg(b):
+    """Amplada i alçada d'una imatge JPEG (només llegeix la capçalera); None si no es pot saber."""
+    if not b or b[:2] != b'\xff\xd8':
+        return None
+    i = 2
+    while i + 9 < len(b):
+        if b[i] != 0xFF:
+            i += 1
+            continue
+        m = b[i + 1]
+        if m in (0xD8, 0x01) or 0xD0 <= m <= 0xD7 or m == 0xFF:
+            i += 1 if m == 0xFF else 2
+            continue
+        llarg = int.from_bytes(b[i + 2:i + 4], 'big')
+        if 0xC0 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):
+            h, w = int.from_bytes(b[i + 5:i + 7], 'big'), int.from_bytes(b[i + 7:i + 9], 'big')
+            return (w, h) if w and h else None
+        if m == 0xDA:
+            return None
+        i += 2 + llarg
+    return None
+
+
+def caratula_quadrada(b):
+    """Una portada de CD o de vinil és (gairebé) quadrada. Una imatge molt més alta que ampla o al revés és la
+    caràtula d'un casset (J-card), sovint escanejada de costat, o una contraportada: surt girada o tallada a la fitxa
+    (27/12/2026, Matthew Good Band «Underdogs»). Si no es pot saber la mida, es dona per bona."""
+    m = mida_jpeg(b)
+    return not m or 0.85 <= m[0] / m[1] <= 1 / 0.85
+
+
 def any_valid(a):
     """Un any de disc versemblant (1900 fins a l'any vinent)."""
     try:
