@@ -139,6 +139,8 @@ CASOS = [
     ('McLaren Furnace Room', 'Watchmen, The - 1993 - McLaren Furnace Room', 'The Watchmen', 'McLaren Furnace Room'),
     # 27/12/2026: nom «d'escena» (artista-títol-any-grup de la baixada, guions baixos) i temes «…-how Bad-ccr»
     ('Midnight_To_Twelve-King_Of_Spain-2006-CCR', 'Midnight_To_Twelve-King_Of_Spain-2006-CCR', 'Midnight To Twelve', 'King Of Spain'),
+    # 27/12/2026: maqueta en casset (només a MusicBrainz, sense portada enlloc); carpeta sense el grup
+    ('Barenaked Recess', 'Barenaked Ladies - 1991 - Barenaked Recess', 'Barenaked Ladies', 'Barenaked Recess'),
 ]
 
 

@@ -2274,7 +2274,10 @@ def completa(d, artistes, estils_meus):
             except Exception as e:
                 motius.append(repr(e))
         if provades and not d.get('caratula'):
-            fallades.add('caràtula')        # la font en té, però la descàrrega ha fallat
+            # si totes les imatges diuen «no existeix (404)», la font no en té (Cover Art Archive sense portada:
+            # «Barenaked Recess», 27/12/2026): no és una font que no respon, no cal tornar-ho a provar
+            if not motius or not all(m.endswith('no existeix (404)') for m in motius):
+                fallades.add('caràtula')        # la font en té, però la descàrrega ha fallat
             log(f"  Caràtula: no s'ha pogut baixar ({'; '.join(dict.fromkeys(motius))[:300]})")
     # si cap font no en té (Discogs sense imatges, Cover Art Archive buit), la portada d'Apple Music (05/12/2026)
     # i també si el disc no és a cap font (ni Discogs ni MusicBrainz) però sí a Apple Music: llavors, a més del mateix
