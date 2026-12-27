@@ -4720,10 +4720,46 @@ def llegeix_nas():
                     relleguts.append(f"{artistes.get(str(d['artista']), '')} - {d.get('titol', '')}")
             except OSError as e:
                 log(f'NAS: no puc llegir {c} ({e})')
+    # el suport digital (MP3, FLAC…) és el dels arxius que hi ha ara a la carpeta, si el va posar el programa
+    # (27/12/2026, Royal Blood 2014 deia «MP3 · FLAC» després d'ajuntar la fitxa de la carpeta barrejada i treure el FLAC)
+    try:
+        canviats = suport_de_carpetes(discs, arrel, mtimes, artistes)
+        if canviats:
+            log(f"NAS: suport tornat a mirar als arxius: {'; '.join(canviats[:20])}"
+                + (f' i {len(canviats) - 20} més' if len(canviats) > 20 else ''))
+    except Exception as e:
+        log(f'NAS: error mirant el suport dels arxius {e!r}')
     desa('discs.json', discs)
     log(f'NAS: {nous} discos nous')
     if relleguts:
         log(f"NAS: temes tornats a llegir dels arxius: {'; '.join(relleguts)}")
+
+
+def suport_de_carpetes(discs, arrel, mtimes, artistes):
+    """El suport digital de la fitxa (mp3, flac, aac…) passa a ser el dels arxius de la seva carpeta, si el suport el
+    va posar el programa (`auto`). El CD i el vinil no es toquen. Cada carpeta només es mira quan canvia (`sup_m`).
+    Torna la llista dels discos canviats."""
+    digitals = set(EXT.values())
+    out = []
+    for d in discs:
+        c = d.get('carpeta')
+        if c not in mtimes or 'suport' not in (d.get('auto') or []) or d.get('sup_m') == mtimes[c]:
+            continue
+        try:
+            arxius = arxius_de(os.path.join(arrel, c))
+        except OSError:
+            continue
+        ara = sorted({EXT[os.path.splitext(f)[1].lower()] for _, f in arxius if os.path.splitext(f)[1].lower() in EXT})
+        d['sup_m'] = mtimes[c]
+        if not ara:
+            continue
+        abans = suports(d)
+        nou = [x for x in abans if x not in digitals or x in ara] + [x for x in ara if x not in abans]
+        if nou != abans:
+            d['suport'] = ', '.join(nou)
+            out.append(f"{artistes.get(str(d.get('artista')), '')} - {d.get('titol', '')} "
+                       f"({', '.join(abans)} -> {', '.join(nou)})")
+    return out
 
 
 def _temes_antics(arxius):
