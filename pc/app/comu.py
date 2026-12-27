@@ -652,6 +652,7 @@ def temes_nets(temes, titol=''):
         if not artista and k != N(titol) and not re.match(r'^\d+$', k):
             artista = nom
     ts = treu_cua_repetida(ts, minim)            # «how Bad-ccr» (baixades d'escena, 27/12/2026)
+    ts = treu_format_final(ts, minim)            # «Trouble's Coming FLAC 24bit» (27/12/2026)
     # el número de pista que quedava darrere del grup i el disc («Sponge - Recuerda Tu Muerte - 01 - Beef Relief»)
     if sum(1 for t in ts if _NUM_INICI.match(t)) >= minim:
         ts = [_NUM_INICI.sub('', t, count=1) if _NUM_INICI.match(t) else t for t in ts]
@@ -661,6 +662,19 @@ def temes_nets(temes, titol=''):
 # el grup que va publicar una baixada «d'escena» enganxat al final de cada tema («midnight_to_twelve-how_bad-ccr»):
 # un guionet i una sola paraula curta, la mateixa a la majoria de temes. No és del títol (27/12/2026).
 _CUA_GRUP = re.compile(r'\s*-\s*([A-Za-z0-9]{2,8})$')
+
+
+def treu_format_final(ts, minim):
+    """«Trouble's Coming FLAC 24bit», «Dead Company MP3-320»: l'etiqueta de format o de bitrate enganxada al final de
+    cada tema (27/12/2026, Royal Blood). Només si la majoria (minim) la porten."""
+    if sum(1 for t in ts if (m := _FORMAT_FINAL.search(t or '')) and m.start() > 0) < minim:
+        return ts
+    out = []
+    for t in ts:
+        while t and (m := _FORMAT_FINAL.search(t)) and m.start() > 0:
+            t = t[:m.start()].rstrip(' -–—.')
+        out.append(t)
+    return out
 
 
 def treu_cua_repetida(ts, minim):
@@ -744,6 +758,7 @@ def neteja_titols_temes(temes, artista='', titol='', numeros=True):
         out = [_HASH_FINAL.sub('', t) if t.strip() else t for t in out]
     abans_cua = list(out)
     out = treu_cua_repetida(out, minim)          # «how Bad-ccr» -> «how Bad» (baixades d'escena, 27/12/2026)
+    out = treu_format_final(out, minim)          # «Trouble's Coming FLAC 24bit» -> «Trouble's Coming»
     if out != abans_cua or prefix_tret:
         # el tema anava enganxat darrere del grup («Midnight To Twelve-how Bad»): la primera lletra, en majúscula
         out = [t[:1].upper() + t[1:] if t.strip() and t[:1].islower() else t for t in out]
