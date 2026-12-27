@@ -117,7 +117,19 @@ def sim(a, b):
 
 # ------------------------------------------------------------------ títols mal escrits
 # l'any només pot ser un any de debò (19xx o 20xx): «df9ee6b2-c437-445a-8302-c8d2...» no és «Artista - Any - Títol»
-CARPETA = re.compile(r'^(.+?)\s*[-–—]\s*((?:19|20)\d{2})\s*[-–—]\s*(.+)$')
+_CARPETA_RE = re.compile(r'^(.+?)\s*[-–—]\s*((?:19|20)\d{2})\s*[-–—]\s*(.+)$')
+
+
+class _Carpeta:
+    """«Artista - Any - Títol». Un nom «d'escena» («Midnight_To_Twelve-King_Of_Spain-2006-CCR», comu.nom_escena) també
+    porta un any entre guionets, però no té el format: no és «Artista - Any - Títol» (27/12/2026)."""
+    pattern = _CARPETA_RE.pattern
+
+    def match(self, s):
+        return None if comu.nom_escena(s) else _CARPETA_RE.match(s)
+
+
+CARPETA = _Carpeta()
 
 
 def nom_carpeta(t):
@@ -397,6 +409,13 @@ def parteix_carpeta(nom, net=True):
     Amb net=True també es treuen els identificadors enganxats (UUID de MusicBrainz, enllaços; 05/12/2026)."""
     if net:
         nom = comu.sense_ids(nom)
+    # «Midnight_To_Twelve-King_Of_Spain-2006-CCR»: artista, títol, any i el grup de la baixada (27/12/2026)
+    esc = comu.nom_escena(nom)
+    if esc:
+        art, any_, tit = esc
+        if not net:
+            return art, any_, tit
+        return comu.nom_net(art, artista=True)[0], any_, comu.nom_net(tit)[0]
     # primer pel guió amb espais: a «Lo-Pro - Disintegration Effect» el guionet enganxat és del nom del grup (07/12/2026)
     m = CARPETA.match(nom) or re.match(r'^(.+?)\s+[-–—]\s+()(.+)$', nom) or re.match(r'^(.+?)\s*[-–—]\s*()(.+)$', nom)
     art, any_, tit = (m.group(1).strip(), m.group(2), m.group(3).strip()) if m else (nom, '', nom)
@@ -427,7 +446,7 @@ def parteix_carpeta(nom, net=True):
 
 # versió de la manera d'identificar els discos: si es canvia, tots els pendents es tornen a buscar a la passada següent
 # (sense esperar els 30 dies entre intents). 14/11/2026: país al final, parèntesis al final, artista i títol girats.
-IDENT_VERSIO = '2026-12-17'           # 17/12/2026: marca «# 01» davant del número de pista; abans 09/12/2026: senzills de 2 temes a Apple Music; abans 08/12: any davant del títol, discos incomplets, Apple Music pels temes
+IDENT_VERSIO = '2026-12-27'           # 27/12/2026: noms d'escena «Artista-Títol-Any-GRUP»; abans 17/12/2026: marca «# 01» davant del número de pista; abans 09/12/2026: senzills de 2 temes a Apple Music; abans 08/12: any davant del títol, discos incomplets, Apple Music pels temes
 
 # notes entre parèntesis o claudàtors amb comes al nom de l'artista d'una carpeta baixada: no són del nom del grup
 # («Grease Helmet (FIN,pre-Ajattara,Amorphis,Amoral) [glam,hard-rock]» és «Grease Helmet», 14/11/2026)
@@ -495,6 +514,14 @@ def repara_pendents(id_=None):
                 if N(nom) == N(mv.group(1).strip()):
                     a0 = nom
                 if NT(d.get('titol')) == NT(mv.group(3).strip()):
+                    t0 = d.get('titol')
+            # fitxes fetes abans del 27/12/2026 amb un nom d'escena llegit com «Artista - Any - Títol»
+            # («Midnight_To_Twelve-King_Of_Spain-2006-CCR»: artista «Midnight To Twelve-King Of Spain», títol «CCR»)
+            mo = _CARPETA_RE.match(d['carpeta']) if comu.nom_escena(d['carpeta']) else None
+            if mo:
+                if N(nom) in {N(mo.group(1)), N(comu.nom_net(mo.group(1), artista=True)[0])}:
+                    a0 = nom
+                if NT(d.get('titol')) in {NT(mo.group(3)), NT(comu.nom_net(mo.group(3))[0])}:
                     t0 = d.get('titol')
             if 'titol' in (d.get('auto') or []) and not d.get('art_id3') and N(nom) == N(a0) and N(a1) != N(nom) \
                     and not re.match(r'^\d{4}$', a1):
@@ -1810,7 +1837,12 @@ def variants_cerca(nom_art, titol, art_temes):
     if t_any != t_net:
         for a in dict.fromkeys(x for x in (a_net, art_temes) if x):
             afegeix(a, t_any)
-    return out[:10]
+    # 27/12/2026: noms d'escena amb un guionet dins del nom del grup («Blink-182-Enema_Of_The_State-1999-GRP» es llegeix
+    # «Blink» / «182 - Enema Of The State»): el primer tros curt del títol torna amb l'artista
+    m = re.match(r'^([^\s-][^-]{0,3}?)\s+-\s+(.+)$', t_net)
+    if m and a_net:
+        afegeix(f'{a_net}-{m.group(1).strip()}', m.group(2))
+    return out[:11]
 
 
 def treu_dades_dg(d, dg, auto, fonts_d):

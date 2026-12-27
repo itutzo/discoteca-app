@@ -137,6 +137,8 @@ CASOS = [
     # 21/12/2026: l'any entre parèntesis davant feia de nom del grup («(1994) - 1994 - In The Trees»)
     ('(1994)  - In The Trees', 'Watchmen, The - 1994 - In The Trees', 'The Watchmen', 'In The Trees'),
     ('McLaren Furnace Room', 'Watchmen, The - 1993 - McLaren Furnace Room', 'The Watchmen', 'McLaren Furnace Room'),
+    # 27/12/2026: nom «d'escena» (artista-títol-any-grup de la baixada, guions baixos) i temes «…-how Bad-ccr»
+    ('Midnight_To_Twelve-King_Of_Spain-2006-CCR', 'Midnight_To_Twelve-King_Of_Spain-2006-CCR', 'Midnight To Twelve', 'King Of Spain'),
 ]
 
 
