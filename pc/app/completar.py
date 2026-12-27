@@ -4030,6 +4030,16 @@ def punts_edicio(meus, r):
     return (ig - 0.5 * abs(len(s) - len(meus)), ig)
 
 
+_VIDEO = re.compile(r'\b(DVD|Blu-?ray|VHS|Video|Laserdisc|UMD)\b', re.I)
+
+
+def es_video(r):
+    """Una edició en vídeo (DVD, Blu-ray, VHS) sense cap CD, vinil, casset ni arxius: no és el disc de la carpeta
+    (28/12/2026, Bloc Party «Silent Alarm» enllaçat a un DVD de concerts)."""
+    f = [x or '' for x in (r or {}).get('formats') or []]
+    return bool(f) and all(_VIDEO.search(x) for x in f)
+
+
 def millor_edicio(meus, rel, max_prova=6):
     """Norma prioritària de l'Ignasi (14/11 i 21/11/2026): l'edició de Discogs d'un disc es tria pel NOMBRE de temes i
     pels seus TÍTOLS, no pel nom. Si l'edició trobada no té els mateixos temes que la fitxa (la carpeta té el disc
@@ -4042,9 +4052,9 @@ def millor_edicio(meus, rel, max_prova=6):
     if not rel or len(meus) < 3:
         return rel
     punts = lambda r: punts_edicio(meus, r)
-    p0 = punts(rel)
+    p0 = punts(rel) if not es_video(rel) else (-999, 0)
     n_seus = len([t for t in rel.get('temes') or [] if NT(t.get('titol'))])
-    if n_seus == len(meus) and p0[1] == len(meus):
+    if n_seus == len(meus) and p0[1] == len(meus) and not es_video(rel):
         return rel
     mid = rel.get('master_id')
     if not mid:
@@ -4056,6 +4066,7 @@ def millor_edicio(meus, rel, max_prova=6):
     def pista(v):
         f = f"{v.get('format') or ''} {' '.join(v.get('major_formats') or [])}"
         p = -3 if re.search(r'Unofficial|Promo|CDr|Test Pressing', f, re.I) else 0
+        p -= 5 if _VIDEO.search(f) and not re.search(r'\b(CD|Vinyl|LP|Cassette|File)\b', f) else 0
         gran = re.search(r'Deluxe|Expanded|Limited|Special|Anniversary|Box|Edition|Remaster|Reissue|Bonus', f, re.I)
         p += 2 if (mes and gran) or (not mes and not gran) else 0
         return p + (1 if re.search(r'\b(CD|File)\b', f) else 0)
@@ -4066,7 +4077,7 @@ def millor_edicio(meus, rel, max_prova=6):
         if not i or i == rel.get('id'):
             continue
         r = DG.release(i)
-        if not r or not r.get('temes'):
+        if not r or not r.get('temes') or es_video(r):
             continue
         p = punts(r)
         if p[1] >= TEMES_ENCAIXA * len(meus) and p > pm:
@@ -4141,6 +4152,19 @@ def temes_originals(rel):
     return t or None
 
 
+def _parentesi_dins(a, b):
+    """«In A Moment (Remix)» i «In A Moment (Toydrum Remix)»: el mateix títol fora del parèntesi i totes les paraules
+    d'un parèntesi són a l'altre. Només per a «Falten cançons»."""
+    def parts(t):
+        m = re.match(r'^(.*?)\s*[\(\[](.*)[\)\]]\s*$', t or '')
+        return (m.group(1), set(re.findall(r'\w+', m.group(2).lower()))) if m else (t, set())
+    (ta, pa), (tb, pb) = parts(a), parts(b)
+    if not NT(ta) or comu.NT(ta) != comu.NT(tb) or not (pa or pb):
+        return False
+    curt, llarg = (pa, pb) if len(pa) <= len(pb) else (pb, pa)
+    return bool(curt) and curt <= llarg
+
+
 def marca_falten(d, temes_dg, base=None):
     """Norma de l'Ignasi (14/11/2026): si a la carpeta del NAS li falten cançons respecte a la llista del disc a Discogs
     («Mothership Connection» només tenia la pista 7), la fitxa ho avisa (camp `falten`: els títols que no hi són).
@@ -4180,6 +4204,19 @@ def marca_falten(d, temes_dg, base=None):
                 continue
             # «Hoodoo / Voodoo Medicine Man» de Discogs és l'arxiu «Voodoo Medicine Man» (Aerosmith «Pump»)
             if ' / ' in u and any(comu.tema_igual(x.strip(), m) for x in u.split(' / ') for m in meus):
+                continue
+            # trossos d'una mateixa pista a Discogs («9a Hoodoo», «9b Voodoo Medicine Man», Aerosmith «Pump»): si la
+            # carpeta en té un, l'arxiu és la pista sencera
+            pos = str(seus_t[j].get('n') or '')
+            mb_ = re.match(r'^(.*\d)[a-z]$', pos, re.I)
+            if mb_ and any(k != j and k in presos and re.match(re.escape(mb_.group(1)) + r'[a-z]$', str(seus_t[k].get('n') or ''), re.I)
+                           for k in range(len(seus_t))):
+                continue
+            # «In A Moment (Remix)» de la carpeta = «In A Moment (Toydrum Remix)» de Discogs (Stereophonics): el mateix
+            # títol i les paraules del parèntesi d'un són dins del de l'altre
+            i = next((i for i in lliures if _parentesi_dins(meus[i], u)), None)
+            if i is not None:
+                lliures.remove(i)
                 continue
             # un arxiu sense títol («10 - -.mp3») val pel tema del seu número (la posició a Discogs o l'ordre)
             n = re.sub(r'^\D*', '', str(seus_t[j].get('n') or '')).lstrip('0')
