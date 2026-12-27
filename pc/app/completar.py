@@ -2048,7 +2048,8 @@ def completa(d, artistes, estils_meus):
         if dg and antiga:
             art_dg = re.sub(r'\s*\(\d+\)$', '', dg.get('artista') or '').strip()
             if comu.mateix_artista(art_dg, nom_art) or comu.mateixos_musics(art_dg, nom_art) \
-                    or comu.mateix_artista(comu.artista_principal(art_dg), nom_art):
+                    or comu.mateix_artista(comu.artista_principal(art_dg), nom_art) \
+                    or artista_variant(art_dg, nom_art, dg.get('titol'), titol):
                 log(f"  Reconegut pels temes «{nom_art} - {titol}»: és el disc de Discogs «{art_dg} - {dg.get('titol')}» "
                     f"(l'artista i el títol de la fitxa no es toquen)")
             else:
@@ -4061,17 +4062,36 @@ def millor_edicio(meus, rel, max_prova=6):
 
 
 TEMES_ENCAIXA = 0.6
+FALT_VERSIO = 2         # 27/12/2026: les cançons que falten es comparen amb els arxius de la carpeta, no amb la llista de la fitxa (fitxes de l'Access)
 TCOR_VERSIO = 2         # 21/11/2026: temes aparellats un a un, signes i parèntesis de Discogs, edició pels temes
+
+
+def artista_variant(art_dg, nom_art, titol_dg, titol):
+    """El mateix músic escrit amb una lletra de diferència a Discogs («Sam Yaffa» / «Sami Yaffa», 27/12/2026). Per si
+    sol no n'hi ha prou (Ryan/Bryan Adams són dos músics), però aquí el disc ja s'ha trobat pels temes i, a més, ha de
+    tenir el mateix títol: llavors és el mateix disc. Només per enllaçar una fitxa antiga; el nom no es canvia."""
+    a, b = comu.N(art_dg or ''), comu.N(nom_art or '')
+    if not a or not b or len(a) < 5 or len(b) < 5:
+        return False
+    if SequenceMatcher(None, a, b).ratio() < 0.85:
+        return False
+    return comu.NT(titol_dg or '') == comu.NT(titol or '') or comu.tema_igual(titol_dg or '', titol or '')
 
 
 def marca_falten(d, temes_dg):
     """Norma de l'Ignasi (14/11/2026): si a la carpeta del NAS li falten cançons respecte a la llista del disc a Discogs
     («Mothership Connection» només tenia la pista 7), la fitxa ho avisa (camp `falten`: els títols que no hi són).
     Només si la carpeta té menys temes que el disc de Discogs; si té els mateixos o més, no s'avisa. Torna la llista."""
-    d['falt_rev'] = AVUI
+    d['falt_rev'], d['falt_v'] = AVUI, FALT_VERSIO
     seus = [t.get('titol') for t in temes_dg or [] if NT(t.get('titol'))]
-    meus = comu.neteja_titols_temes([t[1] for t in d.get('temes') or [] if len(t) > 1 and t[1]],
-                                    '', d.get('titol', '')) if d.get('carpeta') else []
+    # 27/12/2026 (Monk «At Carnegie Hall»): mana el que hi ha a la carpeta (els noms dels arxius, sense obrir-los),
+    # no la llista de la fitxa: les fitxes de l'Access porten la llista sencera encara que a la carpeta en faltin
+    temes_f = [t[1] for t in d.get('temes') or [] if len(t) > 1 and t[1]]
+    if d.get('carpeta'):
+        de_carpeta = temes_carpeta(d)
+        if de_carpeta and (len(de_carpeta) < len(temes_f) or not temes_f):
+            temes_f = de_carpeta
+    meus = comu.neteja_titols_temes(temes_f, '', d.get('titol', '')) if d.get('carpeta') else []
     falten = [t for t in seus if not any(comu.tema_igual(t, u) for u in meus)] if meus and len(meus) < len(seus) else []
     if falten:
         if d.get('falten') != falten[:30]:
@@ -4320,7 +4340,10 @@ def revisa_falten(n=150):
         discs = llegeix('discs.json', [])
     # també els que encara no s'han revisat per si tenen temes mal escrits (camp tcor_rev, 14/11/2026)
     # (21/11/2026: TCOR_VERSIO; quan canvia la manera de corregir els temes o de triar l'edició, es tornen a mirar tots)
-    cua = [d for d in discs if d.get('discogs_release') and (d.get('carpeta') and not d.get('falt_rev') or d.get('tcor_v') != TCOR_VERSIO)][:n]
+    # (27/12/2026: FALT_VERSIO; les fitxes amb la llista de temes de l'Access, no la de la carpeta, es tornen a mirar)
+    cua = [d for d in discs if d.get('discogs_release') and (
+        d.get('carpeta') and (not d.get('falt_rev') or 'temes' not in (d.get('auto') or []) and d.get('falt_v') != FALT_VERSIO)
+        or d.get('tcor_v') != TCOR_VERSIO)][:n]
     if not cua:
         return 0
     resultat = {}
@@ -4371,6 +4394,7 @@ def revisa_falten(n=150):
                 if not data:
                     continue
                 d['falt_rev'] = data
+                d['falt_v'] = FALT_VERSIO
                 if falten:
                     d['falten'] = falten[:30]
                     n_falten += 1

@@ -14,7 +14,87 @@ CONFIG = os.path.join(CONFIG_DIR, 'config.ini')
 for d in (DADES, CARATULES, COPIES):
     os.makedirs(d, exist_ok=True)
 
-BLOC = threading.RLock()
+class _Bloc:
+    """El bloc per llegir, canviar i desar les dades, ara també entre processos (27/12/2026, cas American Dog): la
+    tasca diària, «Completa aquest disc» i la pàgina són processos diferents i, amb un bloc només de fils, un procés
+    podia desar la llista de discos que havia llegit abans que l'altre hi desés els seus canvis (un disc trobat va
+    quedar sense l'enllaç de Discogs). A més del bloc de fils, s'agafa un arxiu de bloqueig fora de Dropbox
+    (`~/.discoteca/bloc-<carpeta>.lock`, un per carpeta de dades: les proves amb una còpia no esperen el programa).
+    Si l'altre procés el té més de `ESPERA` segons (per exemple, mentre reanomena carpetes del NAS), es continua
+    com abans, sense esperar més, i es diu al registre: mai es queda penjat."""
+    ESPERA = 120
+
+    def __init__(self):
+        self._r, self._n, self._f = threading.RLock(), 0, None
+
+    def _agafa_arxiu(self):
+        import hashlib
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        ruta = os.path.join(CONFIG_DIR, 'bloc-%s.lock' % hashlib.md5(os.path.normcase(DADES).encode('utf-8')).hexdigest()[:8])
+        f = open(ruta, 'a+b')
+        fi = time.time() + self.ESPERA
+        while True:
+            try:
+                if os.name == 'nt':
+                    import msvcrt
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return f
+            except OSError:
+                if time.time() > fi:
+                    f.close()
+                    try:
+                        log(f'AVÍS: un altre procés de la Discoteca té les dades bloquejades fa més de {self.ESPERA} s; es continua sense esperar-lo')
+                    except Exception:
+                        pass
+                    return None
+                time.sleep(0.2)
+
+    def _deixa_arxiu(self, f):
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        finally:
+            f.close()
+
+    def acquire(self, *a, **k):
+        r = self._r.acquire(*a, **k)
+        if r:
+            if self._n == 0:
+                try:
+                    self._f = self._agafa_arxiu()
+                except Exception:
+                    self._f = None
+            self._n += 1
+        return r
+
+    def release(self):
+        self._n -= 1
+        if self._n == 0 and self._f is not None:
+            f, self._f = self._f, None
+            self._deixa_arxiu(f)
+        self._r.release()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+        return False
+
+
+BLOC = _Bloc()
 
 PLANTILLA_CONFIG = """[discoteca]
 # Usuari de Discogs i de Last.fm
