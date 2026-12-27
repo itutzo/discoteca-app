@@ -446,7 +446,7 @@ def parteix_carpeta(nom, net=True):
 
 # versió de la manera d'identificar els discos: si es canvia, tots els pendents es tornen a buscar a la passada següent
 # (sense esperar els 30 dies entre intents). 14/11/2026: país al final, parèntesis al final, artista i títol girats.
-IDENT_VERSIO = '2026-12-27'           # 27/12/2026: noms d'escena «Artista-Títol-Any-GRUP»; abans 17/12/2026: marca «# 01» davant del número de pista; abans 09/12/2026: senzills de 2 temes a Apple Music; abans 08/12: any davant del títol, discos incomplets, Apple Music pels temes
+IDENT_VERSIO = '2026-12-27b'          # 27/12/2026 (b): discos incomplets (cerca_aprox), temes de versions «Tema - Grup original» i els «no trobat» es tornen a buscar; 27/12/2026: noms d'escena «Artista-Títol-Any-GRUP»; abans 17/12/2026: marca «# 01» davant del número de pista; abans 09/12/2026: senzills de 2 temes a Apple Music; abans 08/12: any davant del títol, discos incomplets, Apple Music pels temes
 
 # notes entre parèntesis o claudàtors amb comes al nom de l'artista d'una carpeta baixada: no són del nom del grup
 # («Grease Helmet (FIN,pre-Ajattara,Amorphis,Amoral) [glam,hard-rock]» és «Grease Helmet», 14/11/2026)
@@ -546,6 +546,17 @@ def repara_pendents(id_=None):
                     d.pop(k, None)
                 d['reintenta'] = True
                 canvis += 1
+        # els discos sense cap font marcats «no trobat» (molts de l'octubre, d'abans de buscar pels temes i d'acceptar
+        # discos incomplets) també es tornen a buscar quan canvia la manera d'identificar, sense esperar 90 dies
+        # (27/12/2026: Gov't Mule «The Deep End Vol. 2», Thelonious Monk «At Carnegie Hall»)
+        if primer and id_ is None:
+            for d in discs:
+                if d.get('no_trobat') and not d.get('fonts') and not d.get('reintenta') \
+                        and not cancons_soltes(artistes.get(str(d.get('artista')), ''), d.get('titol', '')):
+                    for k in ('no_trobat', 'proc', 'id_temes', 'art_dg', 'ap_temes'):
+                        d.pop(k, None)
+                    d['reintenta'] = True
+                    canvis += 1
         if canvis:
             desa('discs.json', discs)
         if primer and id_ is None:

@@ -204,6 +204,8 @@ CASOS = [
     ('Midnight_To_Twelve-King_Of_Spain-2006-CCR', 'Midnight_To_Twelve-King_Of_Spain-2006-CCR', 'Midnight To Twelve', 'King Of Spain'),
     # 27/12/2026: maqueta en casset (només a MusicBrainz, sense portada enlloc); carpeta sense el grup
     ('Barenaked Recess', 'Barenaked Ladies - 1991 - Barenaked Recess', 'Barenaked Ladies', 'Barenaked Recess'),
+    # 27/12/2026, discos incomplets: disc de versions amb el grup original darrere de cada tema i 7 dels 10 temes
+    ('Cardboard Vampyres - 2004 - Live In New York', 'Cardboard Vampyres - 2004 - Live In New York', 'Cardboard Vampyres', None),
 ]
 
 

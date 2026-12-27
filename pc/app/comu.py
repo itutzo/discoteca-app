@@ -796,15 +796,36 @@ def TF(s):
     return NT(sense) or NT(s)
 
 
+_GUIO_SOL = re.compile(r'^(.+?)\s+[-–—]\s+(.+)$')
+
+
+def parts_guio(s):
+    """«Hole In The Sky - Black Sabbath» -> («Hole In The Sky», «Black Sabbath»): un tema amb un sol guió amb espais.
+    En un disc de versions el grup original va darrere («Would - Alice In Chains»); en un recopilatori, davant."""
+    s = str(s or '')
+    if len(re.findall(r'\s[-–—]\s', s)) != 1:
+        return None
+    m = _GUIO_SOL.match(s.strip())
+    return (m.group(1).strip(), m.group(2).strip()) if m else None
+
+
 def tema_igual(a, b):
-    """Dos títols de tema són el mateix tema: iguals o molt semblants (85 %), també sense el que va entre parèntesis."""
+    """Dos títols de tema són el mateix tema: iguals o molt semblants (85 %), també sense el que va entre parèntesis.
+    També si un dels dos porta un altre nom enganxat amb un guió («Hole In The Sky - Black Sabbath» = «Hole In The
+    Sky»: el grup original d'una versió, Cardboard Vampyres 27/12/2026) i l'altra part és exactament el tema."""
     na, nb = NT(a), NT(b)
     if not na or not nb:
         return False
     if na == nb or SequenceMatcher(None, na, nb).ratio() >= 0.85:
         return True
     ta, tb = TT(a), TT(b)
-    return len(ta) >= 3 and len(tb) >= 3 and (ta == tb or SequenceMatcher(None, ta, tb).ratio() >= 0.9)
+    if len(ta) >= 3 and len(tb) >= 3 and (ta == tb or SequenceMatcher(None, ta, tb).ratio() >= 0.9):
+        return True
+    for x, y in ((a, b), (b, a)):
+        p = parts_guio(x)
+        if p and not parts_guio(y) and len(TT(y)) >= 4 and TT(y) in (TT(p[0]), TT(p[1])):
+            return True
+    return False
 
 
 def temes_coincidents(meus, seus):
