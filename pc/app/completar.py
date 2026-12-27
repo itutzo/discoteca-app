@@ -4389,7 +4389,8 @@ def neteja_temes_fitxa(d, nom_art, ruta=None):
     els va posar el programa i no els has canviat (la firma `nas_t` coincideix, o són els mateixos noms que els arxius
     de la carpeta). Les carpetes «Varios» de cançons soltes no es toquen. Torna True si ha canviat res."""
     temes = d.get('temes') or []
-    if 'temes' not in (d.get('auto') or []) or len(temes) < 2 or cancons_soltes(nom_art, d.get('titol', '')):
+    # un senzill d'un sol tema també («Honeybrains MP3-320», 27/12/2026): amb un tema només es treu format i bitrate
+    if 'temes' not in (d.get('auto') or []) or not temes or cancons_soltes(nom_art, d.get('titol', '')):
         return False
     titols = [t[1] if len(t) > 1 else '' for t in temes]
     nets = comu.neteja_titols_temes(titols, nom_art, d.get('titol', ''))
