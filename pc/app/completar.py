@@ -2220,7 +2220,7 @@ def completa(d, artistes, estils_meus):
             log(f'  Temes mal escrits: error {e!r}')
     # 3b. Cançons que falten a la carpeta respecte a Discogs (norma del 14/11/2026)
     if dg and d.get('carpeta'):
-        marca_falten(d, dg.get('temes'))
+        marca_falten(d, dg.get('temes'), temes_originals(dg))
 
     # 4. Intèrprets
     if not d.get('interprets'):
@@ -4062,7 +4062,8 @@ def millor_edicio(meus, rel, max_prova=6):
 
 
 TEMES_ENCAIXA = 0.6
-FALT_VERSIO = 2         # 27/12/2026: les cançons que falten es comparen amb els arxius de la carpeta, no amb la llista de la fitxa (fitxes de l'Access)
+FALT_VERSIO = 3         # 28/12/2026: els temes extra d'una edició ampliada que la carpeta no té no són «falten».
+# 27/12/2026: les cançons que falten es comparen amb els arxius de la carpeta, no amb la llista de la fitxa (fitxes de l'Access)
 TCOR_VERSIO = 2         # 21/11/2026: temes aparellats un a un, signes i parèntesis de Discogs, edició pels temes
 
 
@@ -4101,7 +4102,26 @@ def _comenca_igual(a, b):
     return len(''.join(curt)) >= 4 and llarg[:len(curt)] == curt
 
 
-def marca_falten(d, temes_dg):
+_EXTRA = re.compile(r'\b(bonus|demo|live|en directe|en vivo|remix|mix|acoustic|ac[uú]stic|alternate|alternative|'
+                    r'instrumental|version|versi[oó]n|take|outtake|session|edit|rehearsal|early|rough|single|b-side|'
+                    r'unreleased|in[eè]dit|remaster(ed)?|mono|stereo|radio)\b', re.I)
+
+
+def temes_originals(rel):
+    """Els temes de l'edició original d'un disc: la llista de la versió principal de Discogs (`master`), que és la del
+    disc tal com es va publicar, sense els temes extra de les reedicions (Deluxe, japonesa, ampliada...). Torna una
+    llista de títols, o None si el disc no té versió principal (28/12/2026)."""
+    if not rel or not rel.get('master_id'):
+        return None
+    try:
+        m = rel.get('master') or DG.api(f"/masters/{rel['master_id']}") or {}
+    except Exception:
+        return None
+    t = [x.get('title', '') for x in fonts._pistes(m.get('tracklist') or []) if NT(x.get('title'))]
+    return t or None
+
+
+def marca_falten(d, temes_dg, base=None):
     """Norma de l'Ignasi (14/11/2026): si a la carpeta del NAS li falten cançons respecte a la llista del disc a Discogs
     («Mothership Connection» només tenia la pista 7), la fitxa ho avisa (camp `falten`: els títols que no hi són).
     Només si la carpeta té menys temes que el disc de Discogs; si té els mateixos o més, no s'avisa. Torna la llista.
@@ -4149,6 +4169,37 @@ def marca_falten(d, temes_dg):
                 sense_titol.discard(k)
                 continue
             falten.append(u)
+    # 28/12/2026 (norma de l'Ignasi: «hi ha que poder diferenciar entre el disc original i edicions especials que
+    # tinguin temes extres»): un tema que l'edició triada té i l'original no (Deluxe, japonesa, ampliada) només és una
+    # cançó que falta si la carpeta ja porta algun tema extra d'aquesta edició; si no, la carpeta és el disc original
+    # i aquests temes van a part, com a informació (`extres_ed`). Sense versió principal, compten com a extra els temes
+    # amb nota d'edició («(Bonus Track)», «(Demo)», «(Live At KCRW)»...).
+    extres = []
+    if falten:
+        if base:
+            pb = comu.aparella_temes(seus, base)
+            es_extra = lambda j: j not in pb
+        else:
+            es_extra = lambda j: bool(re.search(r'[\(\[]', seus[j]) and _EXTRA.search(seus[j]))
+        idx = {}
+        for j, u in enumerate(seus):
+            idx.setdefault(u, []).append(j)
+        extra_j = {j for j in range(len(seus)) if es_extra(j)}
+        if extra_j and len(extra_j) < len(seus):
+            p_meus = comu.aparella_temes(meus, seus) if meus else {}
+            te_extra = any(j in extra_j for j in p_meus.values())
+            if not te_extra:
+                usats = set()
+                nous = []
+                for u in falten:
+                    j = next(j for j in idx[u] if j not in usats)
+                    usats.add(j)
+                    (extres if j in extra_j else nous).append(u)
+                falten = nous
+    if extres:
+        d['extres_ed'] = extres[:30]
+    else:
+        d.pop('extres_ed', None)
     if falten:
         if d.get('falten') != falten[:30]:
             log(f"  A la carpeta li falten {len(falten)} temes respecte a Discogs: {', '.join(falten[:5])}"
@@ -4397,8 +4448,9 @@ def revisa_falten(n=150):
     # també els que encara no s'han revisat per si tenen temes mal escrits (camp tcor_rev, 14/11/2026)
     # (21/11/2026: TCOR_VERSIO; quan canvia la manera de corregir els temes o de triar l'edició, es tornen a mirar tots)
     # (27/12/2026: FALT_VERSIO; les fitxes amb la llista de temes de l'Access, no la de la carpeta, es tornen a mirar)
+    # (28/12/2026: FALT_VERSIO 3; també les que ja avisen, per treure'n els temes extra d'edicions ampliades)
     cua = [d for d in discs if d.get('discogs_release') and (
-        d.get('carpeta') and (not d.get('falt_rev') or 'temes' not in (d.get('auto') or []) and d.get('falt_v') != FALT_VERSIO)
+        d.get('carpeta') and (not d.get('falt_rev') or d.get('falt_v') != FALT_VERSIO and (d.get('falten') or 'temes' not in (d.get('auto') or [])))
         or d.get('tcor_v') != TCOR_VERSIO)][:n]
     if not cua:
         return 0
@@ -4416,15 +4468,15 @@ def revisa_falten(n=150):
             x = {'temes': [list(t) for t in d.get('temes') or []], 'titol': d.get('titol'), 'carpeta': d.get('carpeta'),
                  'nas_t': d.get('nas_t'), 'nas_t0': d.get('nas_t')}
             corregits = corregeix_temes(x, rel.get('temes'))
-            falten = marca_falten(x, rel.get('temes')) if d.get('carpeta') else []
+            falten = marca_falten(x, rel.get('temes'), temes_originals(rel)) if d.get('carpeta') else []
             nova = rel if rel.get('id') != d['discogs_release'] else None
-            resultat[d['id']] = (falten, x.get('falt_rev'), x if corregits else None, nova)
+            resultat[d['id']] = (falten, x.get('falt_rev'), x if corregits else None, nova, x.get('extres_ed'))
     with comu.BLOC:
         discs = llegeix('discs.json', [])
         n_falten = 0
         for d in discs:
             if d.get('id') in resultat:
-                falten, data, x, nova = resultat[d['id']]
+                falten, data, x, nova, extres = resultat[d['id']]
                 d['tcor_rev'], d['tcor_v'] = AVUI, TCOR_VERSIO
                 if nova:
                     # l'edició bona: enllaç, segell i edició posats pel programa (els teus camps, el número de
@@ -4456,6 +4508,10 @@ def revisa_falten(n=150):
                     n_falten += 1
                 else:
                     d.pop('falten', None)
+                if extres:
+                    d['extres_ed'] = extres
+                else:
+                    d.pop('extres_ed', None)
         desa('discs.json', discs)
     log(f'Temes que falten: {len(resultat)} discos comparats amb Discogs, {n_falten} amb cançons que falten a la carpeta')
     return len(resultat)
