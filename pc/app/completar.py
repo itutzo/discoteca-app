@@ -549,6 +549,7 @@ def repara_pendents(id_=None):
         # els discos sense cap font marcats «no trobat» (molts de l'octubre, d'abans de buscar pels temes i d'acceptar
         # discos incomplets) també es tornen a buscar quan canvia la manera d'identificar, sense esperar 90 dies
         # (27/12/2026: Gov't Mule «The Deep End Vol. 2», Thelonious Monk «At Carnegie Hall»)
+        vells = 0
         if primer and id_ is None:
             for d in discs:
                 if d.get('no_trobat') and not d.get('fonts') and not d.get('reintenta') \
@@ -556,8 +557,8 @@ def repara_pendents(id_=None):
                     for k in ('no_trobat', 'proc', 'id_temes', 'art_dg', 'ap_temes'):
                         d.pop(k, None)
                     d['reintenta'] = True
-                    canvis += 1
-        if canvis:
+                    vells += 1
+        if canvis or vells:
             desa('discs.json', discs)
         if primer and id_ is None:
             fetes['identificacio_robusta'] = fetes.get('identificacio_robusta') or AVUI
@@ -565,7 +566,9 @@ def repara_pendents(id_=None):
             desa('migracions.json', fetes)
     if canvis:
         log(f'Pendents: {canvis} discos nous es tornen a buscar amb el nom de la carpeta net')
-    return canvis
+    if vells:
+        log(f'Pendents: {vells} discos «no trobat» es tornen a buscar amb la manera nova d\'identificar')
+    return canvis + vells
 
 
 def repara_artista_any(id_=None):
@@ -809,6 +812,10 @@ def identificat_per_temes(d, dg, nom_art, artistes, motiu='pels temes de la carp
     art = re.sub(r'\s*\(\d+\)$', '', dg.get('artista') or '').strip()
     tit = majuscules(dg.get('titol') or '')
     vell_t = d.get('titol', '')
+    # els mateixos músics escrits d'una altra manera: es queda el nom de la portada, el de la carpeta
+    # («Thelonious Monk Quartet With John Coltrane» / Discogs «The Thelonious Monk Quartet, John Coltrane», 27/12/2026)
+    if art and comu.mateixos_musics(art, nom_art):
+        art = nom_art
     if art and N(art) != N(nom_art):
         d.setdefault('artista_abans', nom_art)
         d['art_vell'] = d.get('artista')        # l'artista equivocat («1989», «Nova carpeta»): fora si es queda sense discos
@@ -2002,8 +2009,12 @@ def completa(d, artistes, estils_meus):
         dg.pop('aprox', None)
     # 1b. disc nou d'una carpeta del NAS que no s'ha trobat pel nom (la carpeta no porta l'artista o el títol bons):
     # es busca pels temes de dins (els noms dels arxius), un cop cada 30 dies
-    if not dg and d.get('carpeta') and str(d.get('id', '')).startswith('nas') and 'Discogs' not in fonts_d \
-            and 'titol' in auto and not dg_provat(d, 'id_temes'):
+    # 27/12/2026: també les fitxes antigues (de l'Access) amb carpeta i sense cap font («The Deep End, Vol. 2» de
+    # Gov't Mule, Monk «At Caranje Hall»), però a aquestes mai se'ls canvia l'artista ni el títol que vas escriure:
+    # només s'accepta un disc del mateix grup, i la fitxa queda enllaçada amb Discogs
+    antiga = not str(d.get('id', '')).startswith('nas') and not fonts_d and bool(d.get('carpeta'))
+    if not dg and d.get('carpeta') and (str(d.get('id', '')).startswith('nas') and 'titol' in auto or antiga) \
+            and 'Discogs' not in fonts_d and not dg_provat(d, 'id_temes'):
         try:
             d['id_temes'] = AVUI
             # els artistes possibles: el que porten davant els arxius i, si la carpeta en porta, el de la carpeta i
@@ -2034,7 +2045,16 @@ def completa(d, artistes, estils_meus):
                                     titols, [a for a in dict.fromkeys(arts) if N(a)])
         except Exception as e:
             log(f'  Discogs (per temes): error {e!r}')
-        if dg:
+        if dg and antiga:
+            art_dg = re.sub(r'\s*\(\d+\)$', '', dg.get('artista') or '').strip()
+            if comu.mateix_artista(art_dg, nom_art) or comu.mateixos_musics(art_dg, nom_art) \
+                    or comu.mateix_artista(comu.artista_principal(art_dg), nom_art):
+                log(f"  Reconegut pels temes «{nom_art} - {titol}»: és el disc de Discogs «{art_dg} - {dg.get('titol')}» "
+                    f"(l'artista i el títol de la fitxa no es toquen)")
+            else:
+                log(f"  Pels temes surt «{art_dg} - {dg.get('titol')}», d'un altre artista: no es fa servir a «{nom_art} - {titol}»")
+                dg = None
+        elif dg:
             # un senzill amb convidat («Levee Walkers, Ayron Jones»): l'artista és el de la carpeta, sense el convidat
             princ = comu.artista_principal(dg.get('artista'))
             if princ and N(princ) != N(dg.get('artista')) and any(comu.mateix_artista(princ, a) for a in arts if N(a)):

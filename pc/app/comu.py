@@ -403,6 +403,20 @@ def mateix_artista(a, b):
     return N(a) == N(b) or bool(claus_nom(a) & claus_nom(b))
 
 
+_UNIO = {'the', 'and', 'with', 'featuring', 'feat', 'ft', 'y', 'i', 'et', 'und', 'con', 'amb'}
+
+
+def mateixos_musics(a, b):
+    """Els mateixos noms units de manera diferent: «Thelonious Monk Quartet With John Coltrane» (portada) = «The
+    Thelonious Monk Quartet, John Coltrane» (Discogs), «X & Y» = «X and Y» = «X, Y» (27/12/2026). Mateixes paraules,
+    sense comptar «the», «and», «with», «feat.», comes ni «&»; com a mínim dues paraules."""
+    def paraules(x):
+        x = unicodedata.normalize('NFD', re.sub(r'\s*\(\d+\)$', '', str(x or ''))).encode('ascii', 'ignore').decode()
+        return {w for w in re.findall(r'[a-z0-9]+', x.lower()) if w not in _UNIO}
+    pa, pb = paraules(a), paraules(b)
+    return len(pa) >= 2 and pa == pb
+
+
 NUMS = {'one': '1', 'two': '2', 'three': '3', 'four': '4', 'five': '5', 'six': '6', 'seven': '7', 'eight': '8',
         'nine': '9', 'ten': '10', 'eleven': '11', 'twelve': '12', 'thirteen': '13', 'fourteen': '14', 'fifteen': '15',
         'sixteen': '16', 'seventeen': '17', 'eighteen': '18', 'nineteen': '19', 'twenty': '20',
