@@ -446,7 +446,7 @@ def parteix_carpeta(nom, net=True):
 
 # versió de la manera d'identificar els discos: si es canvia, tots els pendents es tornen a buscar a la passada següent
 # (sense esperar els 30 dies entre intents). 14/11/2026: país al final, parèntesis al final, artista i títol girats.
-IDENT_VERSIO = '2026-12-27b'          # 27/12/2026 (b): discos incomplets (cerca_aprox), temes de versions «Tema - Grup original» i els «no trobat» es tornen a buscar; 27/12/2026: noms d'escena «Artista-Títol-Any-GRUP»; abans 17/12/2026: marca «# 01» davant del número de pista; abans 09/12/2026: senzills de 2 temes a Apple Music; abans 08/12: any davant del títol, discos incomplets, Apple Music pels temes
+IDENT_VERSIO = '2026-12-27c'          # 27/12/2026 (c): músic escrit amb una lletra de diferència a Discogs (Sami/Sam Yaffa); (b): discos incomplets (cerca_aprox), temes de versions «Tema - Grup original» i els «no trobat» es tornen a buscar; 27/12/2026: noms d'escena «Artista-Títol-Any-GRUP»; abans 17/12/2026: marca «# 01» davant del número de pista; abans 09/12/2026: senzills de 2 temes a Apple Music; abans 08/12: any davant del títol, discos incomplets, Apple Music pels temes
 
 # notes entre parèntesis o claudàtors amb comes al nom de l'artista d'una carpeta baixada: no són del nom del grup
 # («Grease Helmet (FIN,pre-Ajattara,Amorphis,Amoral) [glam,hard-rock]» és «Grease Helmet», 14/11/2026)
@@ -552,7 +552,7 @@ def repara_pendents(id_=None):
         vells = 0
         if primer and id_ is None:
             for d in discs:
-                if d.get('no_trobat') and not d.get('fonts') and not d.get('reintenta') \
+                if (d.get('no_trobat') or d.get('id_temes')) and not d.get('fonts') and not d.get('reintenta') \
                         and not cancons_soltes(artistes.get(str(d.get('artista')), ''), d.get('titol', '')):
                     for k in ('no_trobat', 'proc', 'id_temes', 'art_dg', 'ap_temes'):
                         d.pop(k, None)
@@ -4078,21 +4078,68 @@ def artista_variant(art_dg, nom_art, titol_dg, titol):
     return comu.NT(titol_dg or '') == comu.NT(titol or '') or comu.tema_igual(titol_dg or '', titol or '')
 
 
+_FARCIT = re.compile(r'^\W*(silence|untitled|sin titulo|sense titol|hidden track|blank|data track|enhanced( cd)?( content)?|\[?no title\]?)\W*$'
+                     r'|\bvideo\b|\bvídeo\b|\bmaking of\b', re.I)
+
+
+def tema_de_farciment(t):
+    """Temes de Discogs que no són cançons de la carpeta: el silenci, «Untitled», els vídeos i el contingut multimèdia
+    d'un CD («Making Of The "Just Because" Video» de Jane's Addiction). No compten per a «Falten cançons»."""
+    return bool(_FARCIT.search(unicodedata.normalize('NFKD', t or '').encode('ascii', 'ignore').decode()))
+
+
+def _comenca_igual(a, b):
+    """«Tales» i «Tales From The Forest Of Gnomes»: un títol és el principi de l'altre (paraules senceres, 4 lletres o
+    més). Només per a «Falten cançons», que és un avís, no per identificar discos."""
+    def paraules(t):
+        t = unicodedata.normalize('NFKD', re.sub(r'\s*[\(\[].*$', '', t or '')).encode('ascii', 'ignore').decode().lower()
+        return [w for w in re.findall(r'[a-z0-9]+', t) if w not in ('the', 'a', 'an')]
+    x, y = paraules(a), paraules(b)
+    if not x or not y:
+        return False
+    curt, llarg = (x, y) if len(x) <= len(y) else (y, x)
+    return len(''.join(curt)) >= 4 and llarg[:len(curt)] == curt
+
+
 def marca_falten(d, temes_dg):
     """Norma de l'Ignasi (14/11/2026): si a la carpeta del NAS li falten cançons respecte a la llista del disc a Discogs
     («Mothership Connection» només tenia la pista 7), la fitxa ho avisa (camp `falten`: els títols que no hi són).
-    Només si la carpeta té menys temes que el disc de Discogs; si té els mateixos o més, no s'avisa. Torna la llista."""
+    Només si la carpeta té menys temes que el disc de Discogs; si té els mateixos o més, no s'avisa. Torna la llista.
+    27/12/2026: es compara amb els arxius de la carpeta (no amb la llista de la fitxa de l'Access), un a un
+    (`aparella_temes`: «Epistrophy» de la carpeta no val per als dos «Epistrophy» de Discogs), sense comptar el
+    silenci, «Untitled» ni els vídeos, i un arxiu sense títol («10 - -.mp3») val pel tema de Discogs del seu número."""
     d['falt_rev'], d['falt_v'] = AVUI, FALT_VERSIO
-    seus = [t.get('titol') for t in temes_dg or [] if NT(t.get('titol'))]
+    seus_t = [t for t in temes_dg or [] if NT(t.get('titol')) and not tema_de_farciment(t.get('titol'))]
+    seus = [t.get('titol') for t in seus_t]
     # 27/12/2026 (Monk «At Carnegie Hall»): mana el que hi ha a la carpeta (els noms dels arxius, sense obrir-los),
     # no la llista de la fitxa: les fitxes de l'Access porten la llista sencera encara que a la carpeta en faltin
-    temes_f = [t[1] for t in d.get('temes') or [] if len(t) > 1 and t[1]]
+    temes_f = [list(t) for t in d.get('temes') or [] if len(t) > 1]
     if d.get('carpeta'):
-        de_carpeta = temes_carpeta(d)
+        de_carpeta = temes_carpeta(d, complets=True)
         if de_carpeta and (len(de_carpeta) < len(temes_f) or not temes_f):
             temes_f = de_carpeta
-    meus = comu.neteja_titols_temes(temes_f, '', d.get('titol', '')) if d.get('carpeta') else []
-    falten = [t for t in seus if not any(comu.tema_igual(t, u) for u in meus)] if meus and len(meus) < len(seus) else []
+    if not d.get('carpeta'):
+        temes_f = []
+    amb_titol = [t[1] for t in temes_f if NT(t[1])]
+    sense_titol = {str(t[0]).lstrip('0') for t in temes_f if not NT(t[1]) and str(t[0]).strip()}
+    meus = comu.neteja_titols_temes(amb_titol, '', d.get('titol', '')) if amb_titol else []
+    falten = []
+    if meus and len(temes_f) < len(seus):
+        parells = comu.aparella_temes(meus, seus)
+        lliures = [i for i in range(len(meus)) if i not in parells]
+        presos = set(parells.values())
+        for j, u in enumerate(seus):
+            if j in presos:
+                continue
+            i = next((i for i in lliures if _comenca_igual(meus[i], u)), None)
+            if i is not None:
+                lliures.remove(i)
+                continue
+            n = re.sub(r'^\D*', '', str(seus_t[j].get('n') or '')).lstrip('0')
+            if n and n in sense_titol:
+                sense_titol.discard(n)
+                continue
+            falten.append(u)
     if falten:
         if d.get('falten') != falten[:30]:
             log(f"  A la carpeta li falten {len(falten)} temes respecte a Discogs: {', '.join(falten[:5])}"
@@ -4994,15 +5041,18 @@ def arregla_noms_nas():
     desa('migracions.json', fetes)
 
 
-def temes_carpeta(d):
+def temes_carpeta(d, complets=False):
     """Els títols dels temes de la carpeta del NAS (dels noms dels arxius, sense obrir-los), per comparar amb
-    Discogs quan la fitxa no en té."""
+    Discogs quan la fitxa no en té. Amb `complets`, tots els temes [número, títol, …], també els que no tenen títol."""
     c = d.get('carpeta')
     ruta = os.path.join(CFG.get('carpeta_musica', r'C:\SynologyMusic\Mi Musica'), c or '')
     if not c or not os.path.isdir(ruta):
         return []
     try:
-        return [t[1] for t in temes_de_noms(arxius_de(ruta)) if t[1]]
+        temes = temes_de_noms(arxius_de(ruta))
+        if complets:
+            return [list(t[:2]) if re.sub(r'[\W_]', '', t[1] or '') else [t[0], ''] for t in temes]
+        return [t[1] for t in temes if t[1]]
     except OSError:
         return []
 
