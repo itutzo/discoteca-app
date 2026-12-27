@@ -4079,7 +4079,7 @@ def artista_variant(art_dg, nom_art, titol_dg, titol):
 
 
 _FARCIT = re.compile(r'^\W*(silence|untitled|sin titulo|sense titol|hidden track|blank|data track|enhanced( cd)?( content)?|\[?no title\]?)\W*$'
-                     r'|\bvideo\b|\bvídeo\b|\bmaking of\b', re.I)
+                     r'|\bvideo\b|\bvídeo\b|\bmaking of\b|\bdocumentary\b|\binterview\b|\bentrevista\b', re.I)
 
 
 def tema_de_farciment(t):
@@ -4137,6 +4137,9 @@ def marca_falten(d, temes_dg):
                 continue
             # dos temes en un sol arxiu («01 - Intro - Come Back Home» = «Intro» i «Come Back Home», Pete Yorn)
             if any(p_ and any(comu.tema_igual(x, u) for x in p_) for p_ in (comu.parts_guio(m) for m in meus)):
+                continue
+            # «Hoodoo / Voodoo Medicine Man» de Discogs és l'arxiu «Voodoo Medicine Man» (Aerosmith «Pump»)
+            if ' / ' in u and any(comu.tema_igual(x.strip(), m) for x in u.split(' / ') for m in meus):
                 continue
             # un arxiu sense títol («10 - -.mp3») val pel tema del seu número (la posició a Discogs o l'ordre)
             n = re.sub(r'^\D*', '', str(seus_t[j].get('n') or '')).lstrip('0')
