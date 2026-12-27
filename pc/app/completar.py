@@ -2269,42 +2269,20 @@ def completa(d, artistes, estils_meus):
             log(f'  Bitrate: error {e!r}')
 
     # 5. Caràtula
+    reserva = None
     if not d.get('caratula'):
-        provades = 0
-        motius = []
         # totes les imatges de l'edició de Discogs (no només la principal) i, si cap no es pot baixar, la de la versió
         # principal (17/12/2026, «Reloaded» de Green Apple Quick Step: Discogs en té portada però no es baixava)
         urls = [(am or {}).get('caratula')] + list((dg or {}).get('caratules') or [(dg or {}).get('caratula')]) \
             + [(mb or {}).get('caratula')]
-        for url in dict.fromkeys(u for u in urls if u):
-            provades += 1
-            b = fonts.descarrega(url)
-            if not (b and b[:3] == b'\xff\xd8\xff'):
-                motius.append(fonts.motiu_descarrega(url, b))
-            if b and b[:3] == b'\xff\xd8\xff':
-                with open(os.path.join(comu.CARATULES, f"{d['id']}.jpg"), 'wb') as f:
-                    f.write(b)
-                d['caratula'] = True
-                d['cv'] = int(time.time())
-                auto.add('caratula'); canvis.append('caratula')
-                break
-        if provades and not d.get('caratula') and (dg or {}).get('master_id'):
-            try:
-                for url in DG.caratules_master(dg['master_id']):
-                    if url in urls:
-                        continue
-                    b = fonts.descarrega(url)
-                    if b and b[:3] == b'\xff\xd8\xff':
-                        with open(os.path.join(comu.CARATULES, f"{d['id']}.jpg"), 'wb') as f:
-                            f.write(b)
-                        d['caratula'] = True
-                        d['cv'] = int(time.time())
-                        auto.add('caratula'); canvis.append('caratula')
-                        break
-                    motius.append(fonts.motiu_descarrega(url, b))
-            except Exception as e:
-                motius.append(repr(e))
-        if provades and not d.get('caratula'):
+        b, reserva, motius, provades = tria_caratula(urls, (dg or {}).get('master_id'))
+        if b:
+            posa_caratula(d, b)
+            auto.add('caratula'); canvis.append('caratula')
+        elif reserva:
+            log("  Caràtula: les fonts només en tenen una de no quadrada (casset o escanejada de costat): "
+                "primer es mira Apple Music")
+        if provades and not d.get('caratula') and not reserva:
             # si totes les imatges diuen «no existeix (404)», la font no en té (Cover Art Archive sense portada:
             # «Barenaked Recess», 27/12/2026): no és una font que no respon, no cal tornar-ho a provar
             if not motius or not all(m.endswith('no existeix (404)') for m in motius):
@@ -2358,6 +2336,9 @@ def completa(d, artistes, estils_meus):
             log(f'  Caràtula d\'Apple Music: error {e!r}')
             fallades.add('Apple Music')
             d.pop('cv_ap', None)            # no ha respost: no compta com a provat (es tornaria a mirar al cap de 90 dies)
+    if reserva and not d.get('caratula'):
+        posa_caratula(d, reserva)           # cap font no en té cap de quadrada: millor aquesta que cap
+        auto.add('caratula'); canvis.append('caratula')
 
     # 6. Recomanacions de l'artista (com a màxim un cop cada 6 mesos)
     try:
@@ -4122,6 +4103,132 @@ def apple_encaixa(d, alb, pais=None):
                 and abs(int(alb['trackCount']) - n) <= 1)
 
 
+def posa_caratula(d, b):
+    """Desa la caràtula del disc (JPEG) i en marca la versió (`cv`, perquè la pàgina no mostri la d'abans)."""
+    with open(os.path.join(comu.CARATULES, f"{d['id']}.jpg"), 'wb') as f:
+        f.write(b)
+    d['caratula'] = True
+    d['cv'] = int(time.time())
+    d['cv_q'] = d['cv']             # ja s'ha mirat si és quadrada
+
+
+def tria_caratula(urls, master_id=None):
+    """La portada d'entre les imatges de les fonts, en ordre, i si cap no serveix, les de la versió principal de
+    Discogs. Només una imatge quadrada (o gairebé) és una portada de CD o vinil: la caràtula d'un casset sol ser més
+    alta que ampla i escanejada de costat, i a la fitxa surt girada (27/12/2026, Matthew Good Band «Underdogs»,
+    edició en casset). Torna (portada quadrada, reserva no quadrada, motius de les que han fallat, quantes s'han
+    provat)."""
+    motius, reserva, provades = [], None, 0
+    vistes = set()
+
+    def prova(url):
+        nonlocal reserva, provades
+        if not url or url in vistes:
+            return None
+        vistes.add(url)
+        provades += 1
+        b = fonts.descarrega(url)
+        if not (b and b[:3] == b'\xff\xd8\xff'):
+            motius.append(fonts.motiu_descarrega(url, b))
+            return None
+        if comu.caratula_quadrada(b):
+            return b
+        reserva = reserva or b
+        return None
+
+    for url in urls:
+        b = prova(url)
+        if b:
+            return b, None, motius, provades
+    if provades and master_id:
+        try:
+            for url in DG.caratules_master(master_id):
+                b = prova(url)
+                if b:
+                    return b, None, motius, provades
+        except Exception as e:
+            motius.append(repr(e))
+    return None, reserva, motius, provades
+
+
+def revisa_caratules_girades(n=100, id_disc=None):
+    """Caràtules posades pel programa que no són quadrades (casset escanejat de costat, contraportada): es busca una
+    portada quadrada a les imatges de l'edició i de la versió principal de Discogs i, si no, a Apple Music. Si no se'n
+    troba cap, es queda la que hi ha. Cada caràtula es mira un sol cop (`cv_q` = `cv`); les no quadrades es tornen a
+    provar al cap de 90 dies (`cv_qr`). Les caràtules que no són del programa no es toquen mai (27/12/2026)."""
+    with comu.BLOC:
+        discs = llegeix('discs.json', [])
+        artistes = llegeix('artistes.json', {})
+    limit = (datetime.date.today() - datetime.timedelta(days=90)).isoformat()
+    cua, mirades = [], {}
+    for d in discs:
+        if id_disc and d.get('id') != id_disc:
+            continue
+        if not d.get('caratula') or 'caratula' not in (d.get('auto') or []):
+            continue
+        if int(d.get('cv') or 0) > 10 ** 11:
+            continue        # caràtula posada a mà des de la pàgina (cv en mil·lisegons): és teva, no es toca
+        # ja mirada: quadrada (sense cv_qr) o no quadrada provada fa menys de 90 dies. «Completa aquest disc» la mira sempre.
+        if not id_disc and d.get('cv_q') == d.get('cv') and (not d.get('cv_qr') or d['cv_qr'] >= limit):
+            continue
+        try:
+            with open(os.path.join(comu.CARATULES, f"{d['id']}.jpg"), 'rb') as f:
+                cap = f.read(65536)
+        except OSError:
+            continue
+        if comu.caratula_quadrada(cap):
+            mirades[d['id']] = None
+        else:
+            cua.append(d)
+    cua = cua[:n]
+    fets, apple = {}, {}
+    for d in cua:
+        nom_art = artistes.get(str(d.get('artista')), '')
+        b = None
+        try:
+            if d.get('discogs_release'):
+                rel = DG.release(d['discogs_release']) or {}
+                b = tria_caratula(rel.get('caratules') or [rel.get('caratula')], rel.get('master_id'))[0]
+            if not b and nom_art and d.get('titol') and not cancons_soltes(nom_art, d.get('titol', '')):
+                x = {'id': d['id'] + '.ap', 'fonts': d.get('fonts'), 'any': d.get('any'), 'temes': d.get('temes')}
+                if caratula_apple(x, nom_art, d.get('titol', ''), comprova=False):
+                    cami = os.path.join(comu.CARATULES, f"{x['id']}.jpg")
+                    with open(cami, 'rb') as f:
+                        b = f.read()
+                    os.remove(cami)
+                    if (x.get('fonts') or {}).get('Apple Music'):
+                        apple[d['id']] = x['fonts']['Apple Music']
+        except Exception as e:
+            log(f'  Caràtules girades: error {e!r}')
+            break
+        fets[d['id']] = b
+    if not fets and not mirades:
+        return 0
+    with comu.BLOC:
+        discs = llegeix('discs.json', [])
+        posades = 0
+        for d in discs:
+            if d['id'] in mirades:
+                d['cv_q'] = d.get('cv')
+                d.pop('cv_qr', None)
+            elif d['id'] in fets:
+                if fets[d['id']] and 'caratula' in (d.get('auto') or []) and int(d.get('cv') or 0) < 10 ** 11:
+                    posa_caratula(d, fets[d['id']])
+                    d.pop('cv_qr', None)
+                    if d['id'] in apple:
+                        d['fonts'] = dict(d.get('fonts') or {})
+                        d['fonts'].setdefault('Apple Music', apple[d['id']])
+                    posades += 1
+                    log(f"  Caràtula girada o no quadrada canviada: {artistes.get(str(d.get('artista')), '')} - {d.get('titol')}")
+                else:
+                    d['cv_q'] = d.get('cv')
+                    d['cv_qr'] = AVUI
+        desa('discs.json', discs)
+    if fets:
+        log(f'Caràtules no quadrades: {len(fets)} mirades, {posades} canviades per una portada quadrada')
+    return posades
+
+
 def caratula_apple(d, nom_art, titol, comprova=False, trobat_ap=None):
     """La portada del disc a Apple Music (iTunes Search API, el mateix artista i un títol molt semblant), quan cap
     altra font no en té. Desa la data de l'intent (`cv_ap`) per no repetir-lo cada dia. Torna True si l'ha posada.
@@ -5072,6 +5179,10 @@ def main():
             except Exception as e:
                 log(f'Caràtules: error {e!r}')
             try:
+                revisa_caratules_girades(int(CFG.get('caratules_per_nit', 100) or 100))
+            except Exception as e:
+                log(f'Caràtules no quadrades: error {e!r}')
+            try:
                 revisa_titols(int(CFG.get('titols_per_nit', 100) or 100))
             except Exception as e:
                 log(f'Títols: error {e!r}')
@@ -5122,6 +5233,10 @@ def main():
                 repara_artista_any(a.id)
             except Exception as e:
                 log(f'Pendents: error netejant noms {e!r}')
+            try:
+                revisa_caratules_girades(1, a.id)   # i canvia la caràtula si és girada o no quadrada (27/12/2026)
+            except Exception as e:
+                log(f'Caràtules no quadrades: error {e!r}')
         if a.mode in ('nit', 'tot', 'pendents'):
             try:
                 repara_pendents()
