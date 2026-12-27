@@ -403,6 +403,20 @@ def mateix_artista(a, b):
     return N(a) == N(b) or bool(claus_nom(a) & claus_nom(b))
 
 
+_UNIO = {'the', 'and', 'with', 'featuring', 'feat', 'ft', 'y', 'i', 'et', 'und', 'con', 'amb'}
+
+
+def mateixos_musics(a, b):
+    """Els mateixos noms units de manera diferent: «Thelonious Monk Quartet With John Coltrane» (portada) = «The
+    Thelonious Monk Quartet, John Coltrane» (Discogs), «X & Y» = «X and Y» = «X, Y» (27/12/2026). Mateixes paraules,
+    sense comptar «the», «and», «with», «feat.», comes ni «&»; com a mínim dues paraules."""
+    def paraules(x):
+        x = unicodedata.normalize('NFD', re.sub(r'\s*\(\d+\)$', '', str(x or ''))).encode('ascii', 'ignore').decode()
+        return {w for w in re.findall(r'[a-z0-9]+', x.lower()) if w not in _UNIO}
+    pa, pb = paraules(a), paraules(b)
+    return len(pa) >= 2 and pa == pb
+
+
 NUMS = {'one': '1', 'two': '2', 'three': '3', 'four': '4', 'five': '5', 'six': '6', 'seven': '7', 'eight': '8',
         'nine': '9', 'ten': '10', 'eleven': '11', 'twelve': '12', 'thirteen': '13', 'fourteen': '14', 'fifteen': '15',
         'sixteen': '16', 'seventeen': '17', 'eighteen': '18', 'nineteen': '19', 'twenty': '20',
@@ -827,15 +841,36 @@ def TF(s):
     return NT(sense) or NT(s)
 
 
+_GUIO_SOL = re.compile(r'^(.+?)\s+[-–—]\s+(.+)$')
+
+
+def parts_guio(s):
+    """«Hole In The Sky - Black Sabbath» -> («Hole In The Sky», «Black Sabbath»): un tema amb un sol guió amb espais.
+    En un disc de versions el grup original va darrere («Would - Alice In Chains»); en un recopilatori, davant."""
+    s = str(s or '')
+    if len(re.findall(r'\s[-–—]\s', s)) != 1:
+        return None
+    m = _GUIO_SOL.match(s.strip())
+    return (m.group(1).strip(), m.group(2).strip()) if m else None
+
+
 def tema_igual(a, b):
-    """Dos títols de tema són el mateix tema: iguals o molt semblants (85 %), també sense el que va entre parèntesis."""
+    """Dos títols de tema són el mateix tema: iguals o molt semblants (85 %), també sense el que va entre parèntesis.
+    També si un dels dos porta un altre nom enganxat amb un guió («Hole In The Sky - Black Sabbath» = «Hole In The
+    Sky»: el grup original d'una versió, Cardboard Vampyres 27/12/2026) i l'altra part és exactament el tema."""
     na, nb = NT(a), NT(b)
     if not na or not nb:
         return False
     if na == nb or SequenceMatcher(None, na, nb).ratio() >= 0.85:
         return True
     ta, tb = TT(a), TT(b)
-    return len(ta) >= 3 and len(tb) >= 3 and (ta == tb or SequenceMatcher(None, ta, tb).ratio() >= 0.9)
+    if len(ta) >= 3 and len(tb) >= 3 and (ta == tb or SequenceMatcher(None, ta, tb).ratio() >= 0.9):
+        return True
+    for x, y in ((a, b), (b, a)):
+        p = parts_guio(x)
+        if p and not parts_guio(y) and len(TT(y)) >= 4 and TT(y) in (TT(p[0]), TT(p[1])):
+            return True
+    return False
 
 
 def temes_coincidents(meus, seus):

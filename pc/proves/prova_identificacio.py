@@ -204,7 +204,18 @@ CASOS = [
     ('Midnight_To_Twelve-King_Of_Spain-2006-CCR', 'Midnight_To_Twelve-King_Of_Spain-2006-CCR', 'Midnight To Twelve', 'King Of Spain'),
     # 27/12/2026: maqueta en casset (només a MusicBrainz, sense portada enlloc); carpeta sense el grup
     ('Barenaked Recess', 'Barenaked Ladies - 1991 - Barenaked Recess', 'Barenaked Ladies', 'Barenaked Recess'),
+    # 27/12/2026, discos incomplets: disc de versions amb el grup original darrere de cada tema i 7 dels 10 temes
+    ('Cardboard Vampyres - 2004 - Live In New York', 'Cardboard Vampyres - 2004 - Live In New York', 'Cardboard Vampyres', None),
+    ('Thelonious Monk Quartet With John Coltrane - 1957 - Thelonius Monk Quartet With John Coltrane At Caranje Hall',
+     'Thelonious Monk Quartet With John Coltrane - 1957 - Thelonius Monk Quartet With John Coltrane At Caranje Hall',
+     'Thelonious Monk Quartet With John Coltrane', None),
+    ("Gov't Mule - 2002 - The Deep End, Vol. 2", "Gov't Mule - 2002 - The Deep End, Vol. 2", "Gov't Mule", None),
 ]
+
+
+# fitxes antigues reals (id de discs.json, nom per a l'informe) que s'han de trobar sense canviar-ne el nom
+ANTIGUES = [(200, "Gov't Mule - The Deep End, Vol. 2 (fitxa de l'Access)"),
+            (652, "Thelonious Monk - At Carnegie Hall (fitxa de l'Access)")]
 
 
 def carpeta_ara(ara, art, tit):
@@ -289,6 +300,33 @@ if QUE in ('regressio', 'tot'):
         res.append(r)
         print(('OK ' if r['ok'] else 'FALLA ') + orig + ' -> ' + f"{r['artista']} - {r['titol']} ({r['segons']} s)", flush=True)
         desa_memoria()            # després de cada cas: si la prova es talla, el que ja s'ha preguntat no es perd
+    # fitxes antigues (de l'Access, id sense «nas») amb carpeta: es busquen com si no tinguessin cap font i s'han de
+    # trobar SENSE canviar l'artista ni el títol que va escriure l'Ignasi (27/12/2026: Gov't Mule, Monk)
+    reals = {str(d.get('id')): d for d in json.load(open(os.path.join(REAL, 'discs.json'), encoding='utf-8'))}
+    for id_a, nom in ANTIGUES:
+        x = reals.get(str(id_a))
+        if not x:
+            res.append({'carpeta': nom, 'error': 'no trobo la fitxa ' + str(id_a)})
+            continue
+        d = {k: json.loads(json.dumps(x[k])) for k in ('id', 'artista', 'titol', 'any', 'suport', 'carpeta', 'temes',
+                                                       'interprets', 'classificacio', 'notes') if k in x}
+        d['auto'] = []
+        art0, tit0 = artistes.get(str(d.get('artista')), ''), d.get('titol')
+        t0 = time.time()
+        try:
+            C.completa(d, artistes, estils)
+        except Exception as e:
+            import traceback; traceback.print_exc()
+            res.append({'carpeta': nom, 'error': repr(e)})
+            continue
+        r = resum(d, artistes)
+        r['carpeta'] = nom
+        r['esperat'] = f'{art0} - {tit0} (sense canviar el nom)'
+        r['segons'] = round(time.time() - t0)
+        r['ok'] = bool(r['discogs']) and C.N(r['artista']) == C.N(art0)
+        res.append(r)
+        print(('OK ' if r['ok'] else 'FALLA ') + nom + ' -> ' + f"{r['artista']} - {r['titol']} ({r['segons']} s)", flush=True)
+        desa_memoria()
     out['regressio'] = res
     json.dump(out, open(SORTIDA, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     desa_memoria()

@@ -432,7 +432,11 @@ class Discogs:
                     continue
                 seus = [t['titol'] for t in rel['temes'] if NT(t['titol'])]
                 iguals = comu.temes_coincidents([t for t in (temes or []) if NT(t)], seus)
-                if iguals >= 3 and iguals >= TEMES_IGUALS * len(meus) and iguals >= TEMES_IGUALS * len(seus):
+                # un disc incomplet (norma de l'Ignasi, 27/12/2026): si TOTS els temes de la carpeta (4 o més) hi són,
+                # és el disc encara que en faltin («At Carnegie Hall» amb 5 dels 9 temes i el títol mal escrit)
+                compil = any('compil' in str(x).lower() for x in (rel.get('desc') or []) + (rel.get('formats') or []))
+                incomplet = len(meus) >= 4 and iguals == len(meus) and len(seus) >= iguals and not compil
+                if incomplet or (iguals >= 3 and iguals >= TEMES_IGUALS * len(meus) and iguals >= TEMES_IGUALS * len(seus)):
                     rel['aprox'] = round(s, 2)
                     return rel
         return None
@@ -534,7 +538,13 @@ class Discogs:
             s = re.sub(r'\s*[\(\[][^\(\)\[\]]*[\)\]]', ' ', str(t))
             s = re.sub(r'\s*[\(\[][^\(\)\[\]]*$', ' ', s).replace('_', ' ')
             return re.sub(r'\s+', ' ', s).strip() or t
-        noms = [busca(t) for t in (temes or []) if NT(t) and not generics.match(NT(t))]
+        # un disc de versions amb el grup original darrere de cada tema («Hole In The Sky - Black Sabbath»,
+        # Cardboard Vampyres 27/12/2026): es busca el nom del tema, sense el grup
+        ts_busca = list(temes or [])
+        parts = [comu.parts_guio(t) for t in ts_busca if NT(t)]
+        if parts and sum(1 for p in parts if p) >= max(2, 0.6 * len(parts)) and len({N(p[1]) for p in parts if p}) > 1:
+            ts_busca = [(comu.parts_guio(t) or (t,))[0] for t in ts_busca]
+        noms = [busca(t) for t in ts_busca if NT(t) and not generics.match(NT(t))]
         noms = list({NT(t): t for t in sorted(noms, key=lambda t: len(NT(t)))}.values())
         noms = sorted(noms, key=lambda t: -len(NT(t)))[:4]
         punts, mostra, edicions = {}, {}, {}

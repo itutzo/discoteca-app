@@ -236,6 +236,7 @@ fieldset.sups input{width:auto}
         <button class="chip" type="button" data-sup="pend" aria-pressed="false">Pendents</button>
         <button class="chip" type="button" data-sup="inc" aria-pressed="false" title="Discos amb algun camp buit">Incomplets</button>
         <button class="chip" type="button" data-sup="anydif" aria-pressed="false" title="Discos on l'any de la fitxa no és el de l'original">Any diferent</button>
+        <button class="chip" type="button" data-sup="falten" aria-pressed="false" title="Discos on a la carpeta hi falta alguna cançó respecte al disc de Discogs">Falten cançons</button>
         <button class="chip recbtn" type="button" id="recsBtn" title="Recomanacions generals segons el teu perfil">★ Recomanacions</button>
         <button class="chip recbtn" type="button" id="esferaBtn" title="Esfera 3D: bandes unides pels músics que comparteixen">◉ Esfera de bandes</button>
         <button class="chip recbtn" type="button" id="descBtn" title="Notes de les bandes que t'interessa descarregar">📝 Per descarregar</button>
@@ -489,6 +490,7 @@ function filtered(){
     if(state.sup === 'pend'){ if(d.estat !== 'pendent') return false; }
     else if(state.sup === 'inc'){ if(!faltaDades(d).length) return false; }
     else if(state.sup === 'anydif'){ if(!anyDiferent(d)) return false; }
+    else if(state.sup === 'falten'){ if(!(d.falten && d.falten.length)) return false; }
     else if(state.sup === 'fis'){ if(!L.some(s=>PHYS.includes(s))) return false; }
     else if(state.sup && !L.includes(state.sup)) return false;
     if(state.estil && kEstil(d.estil) !== kEstil(state.estil)) return false;
