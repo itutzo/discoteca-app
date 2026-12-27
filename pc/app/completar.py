@@ -552,7 +552,7 @@ def repara_pendents(id_=None):
         vells = 0
         if primer and id_ is None:
             for d in discs:
-                if (d.get('no_trobat') or d.get('id_temes')) and not d.get('fonts') and not d.get('reintenta') \
+                if (d.get('no_trobat') or d.get('id_temes')) and not d.get('fonts') \
                         and not cancons_soltes(artistes.get(str(d.get('artista')), ''), d.get('titol', '')):
                     for k in ('no_trobat', 'proc', 'id_temes', 'art_dg', 'ap_temes'):
                         d.pop(k, None)
@@ -4116,7 +4116,7 @@ def marca_falten(d, temes_dg):
     temes_f = [list(t) for t in d.get('temes') or [] if len(t) > 1]
     if d.get('carpeta'):
         de_carpeta = temes_carpeta(d, complets=True)
-        if de_carpeta and (len(de_carpeta) < len(temes_f) or not temes_f):
+        if de_carpeta:
             temes_f = de_carpeta
     if not d.get('carpeta'):
         temes_f = []
@@ -4135,9 +4135,15 @@ def marca_falten(d, temes_dg):
             if i is not None:
                 lliures.remove(i)
                 continue
+            # dos temes en un sol arxiu («01 - Intro - Come Back Home» = «Intro» i «Come Back Home», Pete Yorn)
+            if any(p_ and any(comu.tema_igual(x, u) for x in p_) for p_ in (comu.parts_guio(m) for m in meus)):
+                continue
+            # un arxiu sense títol («10 - -.mp3») val pel tema del seu número (la posició a Discogs o l'ordre)
             n = re.sub(r'^\D*', '', str(seus_t[j].get('n') or '')).lstrip('0')
-            if n and n in sense_titol:
-                sense_titol.discard(n)
+            ordre = str(j + 1)
+            k = n if n in sense_titol else ordre if ordre in sense_titol else None
+            if k:
+                sense_titol.discard(k)
                 continue
             falten.append(u)
     if falten:
