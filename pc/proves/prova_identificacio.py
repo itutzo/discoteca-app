@@ -1,10 +1,25 @@
 # -*- coding: utf-8 -*-
 """Prova en un entorn tancat (còpia de les dades, cap canvi al NAS): els 14 pendents i els casos ja resolts.
-Ús: python prova.py <carpeta del codi> <sortida.json> [pendents|regressio|tot]"""
-import sys, os, json, shutil, time, re, tempfile
+Ús: python prova.py <carpeta del codi> <sortida.json> [pendents|regressio|tot] [--sense-memoria] [--desa-referencia]
 
-CODI, SORTIDA = sys.argv[1], sys.argv[2]
-QUE = sys.argv[3] if len(sys.argv) > 3 else 'tot'
+Prova àgil (norma de l'Ignasi, 27/12/2026: «les proves de control triguen massa»):
+- Les respostes de Discogs, MusicBrainz, Apple Music i Last.fm es desen a %USERPROFILE%\\.discoteca\\prova_memoria.pkl
+  (fora de Dropbox) i es fan servir 7 dies: només es pregunta a internet el que encara no s'ha preguntat. El que es
+  prova és el programa, no les fonts, i cada cas es continua buscant sencer. --sense-memoria ho pregunta tot de nou.
+- El resultat del programa instal·lat es desa a %USERPROFILE%\\.discoteca\\prova_referencia.json
+  (--desa-referencia, després d'instal·lar) i no cal tornar-lo a provar: cada execució s'hi compara i diu «PAS ENRERE»
+  si un cas que hi era OK ara falla."""
+import sys, os, json, shutil, time, re, tempfile, pickle
+
+ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
+CODI, SORTIDA = ARGS[0], ARGS[1]
+QUE = ARGS[2] if len(ARGS) > 2 else 'tot'
+SENSE_MEMORIA = '--sense-memoria' in sys.argv
+DESA_REF = '--desa-referencia' in sys.argv
+CASA = os.path.join(os.path.expanduser('~'), '.discoteca')
+MEMORIA = os.path.join(CASA, 'prova_memoria.pkl')
+REFERENCIA = os.path.join(CASA, 'prova_referencia.json')
+DIES_MEMORIA = 7
 SCR = os.path.dirname(os.path.abspath(__file__))
 REAL = r'C:\Users\Usuario\Dropbox\Personal\Discoteca\dades'
 NAS = r'C:\SynologyMusic\Mi Musica'
@@ -25,6 +40,54 @@ renames = []
 os.rename = lambda a, b: renames.append((a, b))          # mai es reanomena res
 import fonts
 fonts.descarrega = lambda url: None
+
+# memòria de les respostes de les fonts entre execucions (vegeu el principi)
+try:
+    _mem = {} if SENSE_MEMORIA else pickle.load(open(MEMORIA, 'rb'))
+except Exception:
+    _mem = {}
+_mem = {k: v for k, v in _mem.items() if time.time() - v[0] < DIES_MEMORIA * 86400}
+_stat = {'memoria': 0, 'internet': 0}
+_get = fonts.get
+
+
+def _get_memoria(url, headers=None, json_=False, binari=False, intents=3):
+    if binari:
+        return _get(url, headers=headers, json_=json_, binari=binari, intents=intents)
+    k = (url, json_)
+    if k in _mem:
+        _stat['memoria'] += 1
+        return _mem[k][1]
+    r = _get(url, headers=headers, json_=json_, binari=binari, intents=intents)   # un error no es desa
+    _stat['internet'] += 1
+    _mem[k] = (time.time(), r)
+    return r
+
+
+fonts.get = _get_memoria
+_mb = fonts._mb
+
+
+def _mb_memoria(path, **q):
+    # una consulta ja desada no depèn de la pausa de MusicBrainz
+    q2 = dict(q, fmt='json')
+    k = (fonts.MB + path + '?' + fonts.urllib.parse.urlencode(q2), True)
+    if k in _mem:
+        _stat['memoria'] += 1
+        return _mem[k][1]
+    return _mb(path, **q)
+
+
+fonts._mb = _mb_memoria
+
+
+def desa_memoria():
+    try:
+        os.makedirs(CASA, exist_ok=True)
+        pickle.dump(_mem, open(MEMORIA + '.tmp', 'wb'))
+        os.replace(MEMORIA + '.tmp', MEMORIA)
+    except Exception as e:
+        print('No he pogut desar la memòria de la prova:', e)
 import completar as C
 C.recomana = lambda *a, **k: None
 C.bitrate_estimat = lambda *a, **k: None
@@ -225,6 +288,27 @@ if QUE in ('regressio', 'tot'):
             and (tit_ok is None or C.NT(r['titol']) == C.NT(tit_ok))
         res.append(r)
         print(('OK ' if r['ok'] else 'FALLA ') + orig + ' -> ' + f"{r['artista']} - {r['titol']} ({r['segons']} s)", flush=True)
+        desa_memoria()            # després de cada cas: si la prova es talla, el que ja s'ha preguntat no es perd
     out['regressio'] = res
     json.dump(out, open(SORTIDA, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    desa_memoria()
+    print(f"Consultes: {_stat['memoria']} de la memòria, {_stat['internet']} a internet")
+    ok = {r['carpeta']: bool(r.get('ok')) for r in res}
+    try:
+        ref = json.load(open(REFERENCIA, encoding='utf-8'))
+    except Exception:
+        ref = None
+    if ref is not None:
+        enrere = [c for c, v in ref.get('ok', {}).items() if v and c in ok and not ok[c]]
+        for c in enrere:
+            print('PAS ENRERE: ' + c + ' (amb el programa instal·lat era OK)')
+        print(f"Comparat amb el programa instal·lat ({ref.get('data')}): "
+              + ('cap pas enrere' if not enrere else f'{len(enrere)} PASSES ENRERE: no s\'ha d\'instal·lar'))
+    else:
+        print('Encara no hi ha cap resultat desat del programa instal·lat (--desa-referencia després d\'instal·lar)')
+    if DESA_REF:
+        os.makedirs(CASA, exist_ok=True)
+        json.dump({'data': time.strftime('%Y-%m-%d %H:%M'), 'codi': os.path.abspath(CODI), 'ok': ok},
+                  open(REFERENCIA, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+        print('Resultat desat com a referència del programa instal·lat')
 print('fet')
