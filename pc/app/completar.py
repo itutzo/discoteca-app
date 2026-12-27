@@ -4389,7 +4389,8 @@ def neteja_temes_fitxa(d, nom_art, ruta=None):
     els va posar el programa i no els has canviat (la firma `nas_t` coincideix, o són els mateixos noms que els arxius
     de la carpeta). Les carpetes «Varios» de cançons soltes no es toquen. Torna True si ha canviat res."""
     temes = d.get('temes') or []
-    if 'temes' not in (d.get('auto') or []) or len(temes) < 2 or cancons_soltes(nom_art, d.get('titol', '')):
+    # un senzill d'un sol tema també («Honeybrains MP3-320», 27/12/2026): amb un tema només es treu format i bitrate
+    if 'temes' not in (d.get('auto') or []) or not temes or cancons_soltes(nom_art, d.get('titol', '')):
         return False
     titols = [t[1] if len(t) > 1 else '' for t in temes]
     nets = comu.neteja_titols_temes(titols, nom_art, d.get('titol', ''))
@@ -4505,12 +4506,133 @@ def ajunta_discs_partits(discs, orfes, artistes, arrel):
     return fora
 
 
+# nom d'arxiu amb el format «Artista - Disc - 01 - Cançó» (o «… - Disc 2 - 01 - …»): el disc de cada arxiu
+_ARXIU_DISC = re.compile(r'^(.+?)\s+[-–—]\s+(.+?)\s+[-–—]\s+(?:(?:Disc|CD)\s*\d{1,2}\s+[-–—]\s+)?\d{1,3}\s+[-–—]\s+\S.*$', re.I)
+
+
+def discs_dins_carpeta(arxius):
+    """Una carpeta amb diversos discos barrejats (27/12/2026, Ignasi: «els de Royal Blood estan malament»: la carpeta
+    «Royal Blood» portava 52 arxius de 6 discos, «Royal Blood - Typhoons - 01 - Trouble's Coming FLAC 24bit.flac»,
+    «Royal Blood - How Did We Get So Dark - 01 - …»). Només pels noms dels arxius, sense obrir-los: tots han de tenir
+    el format «Artista - Disc - 01 - Cançó», el mateix artista, i almenys 2 discos de 3 arxius o més. Els discos dobles
+    («Disc 2», «CD2») i les notes d'edició del nom («(Deluxe)») no compten com a disc diferent. Torna
+    {títol del disc: [arxius]} (un sol disc, o si no ho té tot clar: {})."""
+    grups, arts = {}, set()
+    for sub, a in arxius:
+        if sub:
+            return {}           # ja està en subcarpetes: no es toca
+        m = _ARXIU_DISC.match(os.path.splitext(a)[0])
+        if not m:
+            return {}
+        disc = re.sub(r'\s*[-–—]?\s*(?:Disc|CD)\s*\d{1,2}$', '', m.group(2).strip(), flags=re.I)
+        arts.add(N(m.group(1)))
+        k = NT(disc)
+        if not k:
+            return {}
+        grups.setdefault(k, [disc, []])[1].append(a)
+    if len(arts) != 1 or sum(1 for _, fs in grups.values() if len(fs) >= 3) < 2:
+        return {}
+    # parts d'un mateix disc («Southern Rock Opera - Act 1» i «… - Act 2», «Pride & Glory» i «Pride & Glory - Bonus
+    # CD»): si dos discos comencen igual abans d'un guió, no són discos diferents i no es toca res
+    bases = [NT(re.split(r'\s[-–—]\s', nom)[0]) for nom, _ in grups.values()]
+    if len(set(bases)) != len(bases):
+        return {}
+    return {nom: fs for nom, fs in grups.values()}
+
+
+def parteix_carpetes_discs(arrel):
+    """Les carpetes noves del NAS amb diversos discos dins (`discs_dins_carpeta()`) es parteixen: una carpeta
+    «Artista - Disc» per a cada disc (l'any el posarà després `posa_any_carpeta()`, quan el disc estigui trobat), i
+    cada disc tindrà la seva fitxa a la lectura del NAS. Si ja existeix una carpeta amb aquest nom, aquell disc es
+    queda on és i va a l'informe. La carpeta, buida, va a «.Paperera duplicats <data>». Una fitxa que apuntava a la
+    carpeta passa a la del seu disc i en torna a llegir els temes. Només amb el NAS connectat; mai s'obre cap arxiu.
+    Torna quantes carpetes ha partit."""
+    if not comu.nas_connectat():
+        return 0
+    fetes = 0
+    with comu.BLOC:
+        discs = llegeix('discs.json', [])
+        artistes = llegeix('artistes.json', {})
+        ig = set(llegeix('ignorats.json', {}).get('carpetes', []))
+        canvi = False
+        for e in os.scandir(arrel):
+            if not e.is_dir() or e.name.startswith('.') or CARPETA.match(e.name):
+                continue
+            try:
+                arxius = arxius_de(e.path)
+            except OSError:
+                continue
+            grups = discs_dins_carpeta(arxius)
+            if not grups:
+                continue
+            art = _ARXIU_DISC.match(os.path.splitext(next(iter(grups.values()))[0])[0]).group(1).strip()
+            if cancons_soltes(art, e.name):
+                continue
+            log(f"  NAS: la carpeta «{e.name}» porta {len(grups)} discos: {', '.join(grups)}")
+            moguts = {}
+            for disc, fs in grups.items():
+                desti = nom_carpeta(f'{comu.art_carpeta(art)} - {disc}')
+                ruta = os.path.join(arrel, desti)
+                if os.path.exists(ruta) and desti.lower() != e.name.lower():
+                    log(f"  NAS: no parteixo «{disc}» de «{e.name}»: ja hi ha una carpeta «{desti}»")
+                    continue
+                try:
+                    os.makedirs(ruta, exist_ok=True)
+                    for f in fs:
+                        os.rename(os.path.join(e.path, f), os.path.join(ruta, f))
+                except OSError as er:
+                    log(f"  NAS: ara no puc partir «{e.name}» ({er}); s'hi tornarà a provar")
+                    break
+                moguts[disc] = desti
+            if not moguts:
+                continue
+            fetes += 1
+            try:
+                with open(os.path.join(comu.DADES, f'duplicats_moguts_{AVUI}.txt'), 'a', encoding='utf-8') as r:
+                    for disc, desti in moguts.items():
+                        r.write(f'{datetime.datetime.now():%H:%M:%S}\tcarpeta amb diversos discos\t{e.name}\t-> {desti}\n')
+            except OSError:
+                pass
+            # la carpeta, si ja no hi queda música, a la paperera (les imatges i les llistes que hi quedin van amb ella)
+            if not arxius_de(e.path):
+                paperera = os.path.join(arrel, f'.Paperera duplicats {AVUI}')
+                try:
+                    os.makedirs(paperera, exist_ok=True)
+                    d_pap = os.path.join(paperera, e.name)
+                    if os.path.exists(d_pap):
+                        d_pap = f'{d_pap} ({int(time.time())})'
+                    os.rename(e.path, d_pap)
+                except OSError as er:
+                    log(f"  NAS: ara no puc moure la carpeta buida «{e.name}» a la paperera ({er})")
+            # la fitxa de la carpeta: a la carpeta del seu disc, i en torna a llegir els temes
+            for d in discs:
+                if d.get('carpeta') != e.name:
+                    continue
+                nou = next((c for disc, c in moguts.items() if NT(disc) == NT(d.get('titol'))), None)
+                if nou:
+                    d['carpeta'] = nou
+                    for k in ('fmt_m', 'dup_m', 'dfm_m', 'nas_m'):
+                        d.pop(k, None)
+                    marca_rellegeix(d)
+                    canvi = True
+                    log(f"  NAS: la fitxa «{artistes.get(str(d.get('artista')), '')} - {d.get('titol')}» passa a «{nou}»")
+            log(f"  NAS: «{e.name}» partida en {len(moguts)} carpetes: {', '.join(moguts.values())}")
+        if canvi:
+            desa('discs.json', discs)
+    return fetes
+
+
 def llegeix_nas():
     arrel = CFG.get('carpeta_musica', r'C:\SynologyMusic\Mi Musica')
     if not os.path.isdir(arrel):
         log(f'No trobo la carpeta de música: {arrel}')
         return
     estat('Llegint la carpeta de música…')
+    # 27/12/2026: una carpeta amb diversos discos barrejats («Royal Blood», 6 discos) es parteix abans de llegir-la
+    try:
+        parteix_carpetes_discs(arrel)
+    except Exception as e:
+        log(f'  NAS: error partint carpetes amb diversos discos {e!r}')
     artistes = llegeix('artistes.json', {})
     discs = llegeix('discs.json', [])
     per_carpeta = {d.get('carpeta'): d for d in discs if d.get('carpeta')}

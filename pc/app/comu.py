@@ -652,6 +652,7 @@ def temes_nets(temes, titol=''):
         if not artista and k != N(titol) and not re.match(r'^\d+$', k):
             artista = nom
     ts = treu_cua_repetida(ts, minim)            # «how Bad-ccr» (baixades d'escena, 27/12/2026)
+    ts = treu_format_final(ts, minim)            # «Trouble's Coming FLAC 24bit» (27/12/2026)
     # el número de pista que quedava darrere del grup i el disc («Sponge - Recuerda Tu Muerte - 01 - Beef Relief»)
     if sum(1 for t in ts if _NUM_INICI.match(t)) >= minim:
         ts = [_NUM_INICI.sub('', t, count=1) if _NUM_INICI.match(t) else t for t in ts]
@@ -661,6 +662,27 @@ def temes_nets(temes, titol=''):
 # el grup que va publicar una baixada «d'escena» enganxat al final de cada tema («midnight_to_twelve-how_bad-ccr»):
 # un guionet i una sola paraula curta, la mateixa a la majoria de temes. No és del títol (27/12/2026).
 _CUA_GRUP = re.compile(r'\s*-\s*([A-Za-z0-9]{2,8})$')
+
+
+# format i bitrate junts al final («MP3-320», «FLAC 24bit», «MP3 320kbps»): no és mai part d'un títol, i es treu
+# encara que sigui un sol tema (el senzill «Honeybrains MP3-320», 27/12/2026)
+_FORMAT_DOBLE = re.compile(r'[\s\-–—_.]+(?:flac|mp3|aac|m4a|alac|ogg)[\s\-_]*(?:\d{2,3}\s*(?:kbps|k)?|\d{2}\s*bits?)\s*$',
+                           re.I)
+
+
+def treu_format_final(ts, minim):
+    """«Trouble's Coming FLAC 24bit», «Dead Company MP3-320»: l'etiqueta de format o de bitrate enganxada al final de
+    cada tema (27/12/2026, Royal Blood). Només si la majoria (minim) la porten, o si és format i bitrate junts."""
+    ts = [_FORMAT_DOBLE.sub('', t).rstrip(' -–—.') if t and (m := _FORMAT_DOBLE.search(t)) and m.start() > 0 else t
+          for t in ts]
+    if sum(1 for t in ts if (m := _FORMAT_FINAL.search(t or '')) and m.start() > 0) < minim:
+        return ts
+    out = []
+    for t in ts:
+        while t and (m := _FORMAT_FINAL.search(t)) and m.start() > 0:
+            t = t[:m.start()].rstrip(' -–—.')
+        out.append(t)
+    return out
 
 
 def treu_cua_repetida(ts, minim):
@@ -713,7 +735,7 @@ def neteja_titols_temes(temes, artista='', titol='', numeros=True):
     plens = [i for i, t in enumerate(ts) if t.strip()]
     n = len(plens)
     if n < 2:
-        return ts
+        return treu_format_final(ts, 2)          # un senzill: només «Honeybrains MP3-320» (format i bitrate junts)
     minim = max(2, int(0.6 * n + 0.999))
     out = list(ts)
     baixos = sum(1 for i in plens if '_' in ts[i] and ' ' not in ts[i].strip()) >= minim
@@ -744,6 +766,7 @@ def neteja_titols_temes(temes, artista='', titol='', numeros=True):
         out = [_HASH_FINAL.sub('', t) if t.strip() else t for t in out]
     abans_cua = list(out)
     out = treu_cua_repetida(out, minim)          # «how Bad-ccr» -> «how Bad» (baixades d'escena, 27/12/2026)
+    out = treu_format_final(out, minim)          # «Trouble's Coming FLAC 24bit» -> «Trouble's Coming»
     if out != abans_cua or prefix_tret:
         # el tema anava enganxat darrere del grup («Midnight To Twelve-how Bad»): la primera lletra, en majúscula
         out = [t[:1].upper() + t[1:] if t.strip() and t[:1].islower() else t for t in out]
