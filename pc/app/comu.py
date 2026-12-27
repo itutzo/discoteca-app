@@ -664,9 +664,17 @@ def temes_nets(temes, titol=''):
 _CUA_GRUP = re.compile(r'\s*-\s*([A-Za-z0-9]{2,8})$')
 
 
+# format i bitrate junts al final («MP3-320», «FLAC 24bit», «MP3 320kbps»): no és mai part d'un títol, i es treu
+# encara que sigui un sol tema (el senzill «Honeybrains MP3-320», 27/12/2026)
+_FORMAT_DOBLE = re.compile(r'[\s\-–—_.]+(?:flac|mp3|aac|m4a|alac|ogg)[\s\-_]*(?:\d{2,3}\s*(?:kbps|k)?|\d{2}\s*bits?)\s*$',
+                           re.I)
+
+
 def treu_format_final(ts, minim):
     """«Trouble's Coming FLAC 24bit», «Dead Company MP3-320»: l'etiqueta de format o de bitrate enganxada al final de
-    cada tema (27/12/2026, Royal Blood). Només si la majoria (minim) la porten."""
+    cada tema (27/12/2026, Royal Blood). Només si la majoria (minim) la porten, o si és format i bitrate junts."""
+    ts = [_FORMAT_DOBLE.sub('', t).rstrip(' -–—.') if t and (m := _FORMAT_DOBLE.search(t)) and m.start() > 0 else t
+          for t in ts]
     if sum(1 for t in ts if (m := _FORMAT_FINAL.search(t or '')) and m.start() > 0) < minim:
         return ts
     out = []
@@ -727,7 +735,7 @@ def neteja_titols_temes(temes, artista='', titol='', numeros=True):
     plens = [i for i, t in enumerate(ts) if t.strip()]
     n = len(plens)
     if n < 2:
-        return ts
+        return treu_format_final(ts, 2)          # un senzill: només «Honeybrains MP3-320» (format i bitrate junts)
     minim = max(2, int(0.6 * n + 0.999))
     out = list(ts)
     baixos = sum(1 for i in plens if '_' in ts[i] and ' ' not in ts[i].strip()) >= minim
