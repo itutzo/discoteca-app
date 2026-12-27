@@ -544,6 +544,38 @@ def sense_any_davant(s):
     return s, ''
 
 
+# noms de carpeta «d'escena» (baixades): «Midnight_To_Twelve-King_Of_Spain-2006-CCR» = artista, títol, any i, al final,
+# el grup que ho va publicar a internet (no és del disc). Sense espais, amb guionets enganxats de separador i guions
+# baixos en lloc d'espais. Es llegien com «Artista - Any - Títol» amb l'artista «Midnight_To_Twelve-King_Of_Spain» i el
+# títol «CCR» (27/12/2026). Norma general: qualsevol nom amb aquesta forma, no només aquest disc.
+_ESCENA_ETIQ = re.compile(r'^(?:\d?x?cd\d?|\d?lp|ep|web|flac|mp3|vinyl|vls|remastered|reissue|deluxe|limited(?:_edition)?|'
+                          r'promo|bootleg|retail|advance|bonus(?:_tracks?)?|ltd|ost|single|[\(\[].*[\)\]])$', re.I)
+
+
+def nom_escena(nom):
+    """«Midnight_To_Twelve-King_Of_Spain-2006-CCR» -> («Midnight To Twelve», «2006», «King Of Spain»); si el nom no té
+    aquesta forma, None. Condicions: cap espai, un camp que és l'any (19xx/20xx), almenys l'artista i el títol davant
+    i, darrere, com a molt el grup (sense guions baixos: «AC-DC-1980-Back_In_Black» no ho és). Les etiquetes de
+    format o d'edició («WEB», «2CD», «FLAC», «(CATNO)») no són del títol."""
+    s = str(nom or '').strip()
+    if not s or re.search(r'\s', s) or '-' not in s:
+        return None
+    camps = [c for c in s.split('-') if c]
+    anys = [i for i, c in enumerate(camps) if re.fullmatch(r'(?:19|20)\d{2}', c) and any_valid(c)]
+    if not anys:
+        return None
+    i = anys[-1]
+    darrere = camps[i + 1:]
+    if i < 2 or len(darrere) > 1 or any('_' in c or len(c) > 12 for c in darrere):
+        return None
+    cos = [c for c in camps[1:i] if not _ESCENA_ETIQ.match(c)]
+    art = camps[0].replace('_', ' ').strip()
+    tit = ' - '.join(c.replace('_', ' ').strip() for c in cos).strip()
+    if not art or not tit or not re.search(r'[A-Za-z]', art + tit):
+        return None
+    return art, camps[i], tit
+
+
 def sense_parentesi(s):
     """«You, We See You Crawling (Live, 1990)» -> («You, We See You Crawling», «1990»): treu el que va entre
     parèntesis o claudàtors al final (i en torna l'any, si n'hi ha). Només per buscar."""
@@ -619,10 +651,33 @@ def temes_nets(temes, titol=''):
         ts = [rx.match(t).group(2).strip() if rx.match(t) and N(rx.match(t).group(1)) == k else t for t in ts]
         if not artista and k != N(titol) and not re.match(r'^\d+$', k):
             artista = nom
+    ts = treu_cua_repetida(ts, minim)            # «how Bad-ccr» (baixades d'escena, 27/12/2026)
     # el número de pista que quedava darrere del grup i el disc («Sponge - Recuerda Tu Muerte - 01 - Beef Relief»)
     if sum(1 for t in ts if _NUM_INICI.match(t)) >= minim:
         ts = [_NUM_INICI.sub('', t, count=1) if _NUM_INICI.match(t) else t for t in ts]
     return ts, artista
+
+
+# el grup que va publicar una baixada «d'escena» enganxat al final de cada tema («midnight_to_twelve-how_bad-ccr»):
+# un guionet i una sola paraula curta, la mateixa a la majoria de temes. No és del títol (27/12/2026).
+_CUA_GRUP = re.compile(r'\s*-\s*([A-Za-z0-9]{2,8})$')
+
+
+def treu_cua_repetida(ts, minim):
+    """Treu «-ccr» del final dels temes si la majoria (minim) acaben amb la mateixa paraula enganxada amb guionet."""
+    comptes = {}
+    for t in ts:
+        m = _CUA_GRUP.search(t or '')
+        # els grups d'escena van en minúscules o majúscules («-ccr», «-FTD»); «Spider-Man», «Ant-Man» són del títol
+        if m and m.start() > 0 and (m.group(1).islower() or m.group(1).isupper()):
+            comptes[m.group(1).lower()] = comptes.get(m.group(1).lower(), 0) + 1
+    if not comptes:
+        return ts
+    cua, c = max(comptes.items(), key=lambda kv: kv[1])
+    if c < minim:
+        return ts
+    return [t[:m.start()].rstrip(' -') if (m := _CUA_GRUP.search(t or '')) and m.start() > 0
+            and m.group(1).lower() == cua else t for t in ts]
 
 
 _HASH_FINAL = re.compile(r'[\s\-_]+[\(\[]?(?=[0-9a-f]*\d)[0-9a-f]{8}[\)\]]?$', re.I)
@@ -668,6 +723,7 @@ def neteja_titols_temes(temes, artista='', titol='', numeros=True):
     if numeros and sum(1 for i in plens if _NUM_INICI.match(out[i].strip())) >= minim:
         out = [_NUM_INICI.sub('', t.strip(), count=1) if t.strip() and _NUM_INICI.match(t.strip()) else t for t in out]
     valids = {N(artista), N(nom_net(artista, artista=True, the_davant=True)[0]), N(titol), N(nom_net(titol)[0])} - {''}
+    prefix_tret = False
     for _ in range(2):          # «[Grup] Disc - Tema»: pot haver-hi dos prefixos seguits
         fet = False
         for _tipus, rx in _PREFIXOS:
@@ -678,7 +734,7 @@ def neteja_titols_temes(temes, artista='', titol='', numeros=True):
             if len(casa) >= minim:
                 for i in casa:
                     out[i] = rx.match(out[i].strip()).group(2).strip()
-                fet = True
+                fet = prefix_tret = True
                 break
         if not fet:
             break
@@ -686,6 +742,11 @@ def neteja_titols_temes(temes, artista='', titol='', numeros=True):
         out = [_NUM_INICI.sub('', t.strip(), count=1) if t.strip() and _NUM_INICI.match(t.strip()) else t for t in out]
     if sum(1 for i in plens if _HASH_FINAL.search(out[i])) >= minim:
         out = [_HASH_FINAL.sub('', t) if t.strip() else t for t in out]
+    abans_cua = list(out)
+    out = treu_cua_repetida(out, minim)          # «how Bad-ccr» -> «how Bad» (baixades d'escena, 27/12/2026)
+    if out != abans_cua or prefix_tret:
+        # el tema anava enganxat darrere del grup («Midnight To Twelve-how Bad»): la primera lletra, en majúscula
+        out = [t[:1].upper() + t[1:] if t.strip() and t[:1].islower() else t for t in out]
     if baixos:
         out = [' '.join(w[:1].upper() + w[1:] for w in t.split(' ')) if t.strip() else t for t in out]
     out = [o if o.strip() else t for o, t in zip(out, ts)]       # mai deixar un tema sense nom

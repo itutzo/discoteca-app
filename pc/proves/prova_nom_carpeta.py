@@ -16,3 +16,19 @@ for c, d, esperat in CASOS:
     os.makedirs(os.path.join(tmp, 'nas', c)); d['carpeta'] = c
     C.posa_any_carpeta(d, os.path.join(tmp, 'nas'))
     print(('OK   ' if esperat is None or d['carpeta'] == esperat else 'MIRAR ') + c + '  ->  ' + d['carpeta'])
+
+# 27/12/2026: noms «d'escena» (Artista-Títol-Any-GRUP): com es llegeixen i que no passen per «Artista - Any - Títol»
+ESCENA = [("Midnight_To_Twelve-King_Of_Spain-2006-CCR", ('Midnight To Twelve', '2006', 'King Of Spain'), False),
+          ("Artist_Name-Album_Title-WEB-2019-GRP", ('Artist Name', '2019', 'Album Title'), False),
+          ("AC-DC-1980-Back_In_Black", ('AC-DC', '1980', 'Back In Black'), True),
+          ("Lo-Pro - 2003 - Lo-Pro", ('Lo-Pro', '2003', 'Lo-Pro'), True),
+          ("Fumes, The - 2006 - Guns Of Gold", ('Fumes, The', '2006', 'Guns Of Gold'), True)]
+for c, esperat, format_ in ESCENA:
+    r = C.parteix_carpeta(c)
+    ok = r == esperat and bool(C.CARPETA.match(c)) == format_
+    print(('OK   ' if ok else 'MIRAR ') + c + '  ->  ' + ' | '.join(r) + ('' if ok else f'  (format: {bool(C.CARPETA.match(c))})'))
+T = ['Midnight To Twelve-how Bad-ccr', 'Midnight To Twelve-king Of Spain-ccr', 'Midnight To Twelve-remembering-ccr']
+r = comu.neteja_titols_temes(T, 'Midnight To Twelve', 'King Of Spain')
+print(('OK   ' if r == ['How Bad', 'King Of Spain', 'Remembering'] else 'MIRAR ') + 'temes «-ccr»  ->  ' + ' | '.join(r))
+r = comu.neteja_titols_temes(['Spider-Man', 'Ant-Man', 'X-Men'], 'Marvel', 'Herois')
+print(('OK   ' if r == ['Spider-Man', 'Ant-Man', 'X-Men'] else 'MIRAR ') + 'temes «-Man» es queden  ->  ' + ' | '.join(r))
