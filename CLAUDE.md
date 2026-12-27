@@ -71,6 +71,7 @@ python pc/app/servidor.py                         # obre http://localhost:8800/
 - `registre.txt` (a partir de 2 MB passa a `registre-anterior.txt`), `migracions.json` (canvis d'un sol cop ja fets), `estat.json`, `duplicats_informe.txt` i `discogs_informe.txt`.
 
 ## Normes de l'Ignasi (obligatòries)
+- **L'opció més funcional i amb menys errors (norma general, 28/12/2026, Ignasi):** «hem de buscar sempre l'opció més funcional i que menys errors ens presenti». Entre dues maneres de fer una cosa, es tria la que s'equivoca menys amb les dades reals (provada abans), encara que sigui més lenta o més complexa.
 - **Cada ordre que dona l'Ignasi queda com a norma per defecte del projecte**: s'ha d'anotar aquí (i a la memòria del projecte) en el mateix moment, perquè no l'hagi de repetir en una altra sessió.
 - **Temes destacats (★):** quan es completen les dades automàticament, també s'hi afegeixen els temes destacats. Com que AllMusic bloqueja, es fan servir els temes més escoltats de l'artista a Last.fm (`artist.getTopTracks`): com a molt 3 per disc, els que tenen almenys el 40 % de les escoltes del més escoltat (`destaca_temes()`, camps `dst`/`dst_n`, modes `nit`, `tot`, `disc` i `destacats`). Només als discos que no en tenen cap: les estrelles de l'Ignasi no es toquen mai.
 - **No sobreescriure mai** cap camp que ell hagi omplert. L'automatisme només omple els camps buits. **No omplir mai** `classificacio` (la seva nota) ni `notes`.
