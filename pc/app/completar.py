@@ -1177,6 +1177,26 @@ def guardia_carpetes(discs, arrel, mtimes, artistes, informe):
             continue
         m = CARPETA.match(c)
         art_nom = artistes.get(str(d.get('artista')), '')
+        any_f = str(d.get('any') or '').strip()
+        if m and d.get('any_ok') and any_f == d['any_ok'] and m.group(2) != any_f and identificat(d) \
+                and not cancons_soltes(art_nom, d.get('titol') or ''):
+            # carpeta amb format però amb un any que no és el de l'original, comprovat amb les fonts (revisa_anys,
+            # 27/12/2026): només canvia l'any; l'artista i el títol de la carpeta es queden com són
+            nou = f'{m.group(1).strip()} - {any_f} - {m.group(3).strip()}'
+            if nou.lower() != c.lower() and os.path.exists(os.path.join(arrel, nou)):
+                informe.append(f'Carpeta amb l\'any equivocat: «{c}» (ja hi ha una carpeta «{nou}»)')
+                continue
+            try:
+                os.rename(os.path.join(arrel, c), os.path.join(arrel, nou))
+            except OSError as e:
+                log(f'  NAS: ara no puc reanomenar «{c}» ({e}); s\'hi tornarà a provar')
+                informe.append(f'Carpeta amb l\'any equivocat: «{c}» (no s\'ha pogut reanomenar: {e})')
+                continue
+            d['carpeta'] = nou
+            mtimes[nou] = mtimes.pop(c)
+            canvi += 1
+            log(f'  NAS: carpeta «{c}» reanomenada a «{nou}» (any de l\'original, {any_f})')
+            continue
         if m:
             # carpeta amb format: només si l'artista de la carpeta és el d'abans d'una correcció del programa
             # o si l'artista de la carpeta és tot en minúscules i el de la fitxa no («jetboy - 1988 - …», 09/12/2026)
@@ -4643,6 +4663,152 @@ def revisa_versions(n=100):
     return len(resultat)
 
 
+# ------------------------------------------------------------------ any de l'original (norma 27/12/2026)
+# Ordre de l'Ignasi (27/12/2026): l'any de cada disc que estigui malament es corregeix sol, i la carpeta del NAS
+# porta l'any bo. L'any de la fitxa és el de l'edició original (norma 14/11/2026): el de la versió principal
+# (master) de Discogs i la primera edició del disc a MusicBrainz. És una excepció a «no sobreescriure».
+
+ANY_VERSIO = 1          # quan canvia la manera de decidir l'any, es puja i tots els discos es tornen a mirar
+_MB_RG = re.compile(r'release-group/([0-9a-f-]{36})')
+
+
+def anys_fonts(d):
+    """L'any de l'original segons cada font que ja té enllaçada la fitxa: {'Discogs': '1991', 'MusicBrainz': '1991'}.
+    Discogs: l'any de la versió principal (master) de l'edició de la fitxa; si l'edició no té master, és l'única i
+    val el seu any. MusicBrainz: la data de la primera edició del disc (release group). Només anys versemblants."""
+    vots = {}
+    if d.get('discogs_release'):
+        r = DG.release(d['discogs_release']) or {}
+        a = ''
+        if r.get('master_id'):
+            a = str((DG.api(f"/masters/{r['master_id']}") or {}).get('year') or '')[:4]
+        elif r:
+            a = str(r.get('any') or '')[:4]
+        if comu.any_valid(a):
+            vots['Discogs'] = a
+    m = _MB_RG.search(str((d.get('fonts') or {}).get('MusicBrainz') or ''))
+    if m:
+        g = fonts._mb(f'/release-group/{m.group(1)}') or {}
+        a = str(g.get('first-release-date') or '')[:4]
+        if comu.any_valid(a):
+            vots['MusicBrainz'] = a
+    return vots
+
+
+def decideix_any(actual, vots):
+    """('ok', any) si l'any de la fitxa és el d'alguna font; ('canvia', any) si totes les fonts diuen el mateix any i
+    no és el de la fitxa; ('dubte', None) si les fonts no coincideixen i cap no diu el de la fitxa (no es toca);
+    (None, None) si cap font en diu res."""
+    anys = set(vots.values())
+    actual = str(actual or '').strip()[:4]
+    if not anys:
+        return None, None
+    if actual in anys:
+        return 'ok', actual
+    if len(anys) == 1:
+        return 'canvia', anys.pop()
+    return 'dubte', None
+
+
+def clau_fonts_any(d):
+    """Les fonts enllaçades: si canvien (el disc es troba o es corregeix), l'any es torna a mirar."""
+    return f"{d.get('discogs_release') or ''}|{(d.get('fonts') or {}).get('MusicBrainz') or ''}"
+
+
+def copia_anys_abans(discs):
+    """El primer cop, una còpia de l'any de cada disc abans de corregir-lo (per poder-ho desfer)."""
+    fetes = llegeix('migracions.json', {})
+    if fetes.get('anys_original'):
+        return
+    copia = os.path.join(comu.COPIES, 'anys-discs-abans.json')
+    if not os.path.exists(copia):
+        with open(copia, 'w', encoding='utf-8') as f:
+            json.dump({str(d.get('id')): d.get('any') or '' for d in discs}, f, ensure_ascii=False)
+    fetes['anys_original'] = AVUI
+    desa('migracions.json', fetes)
+
+
+def aplica_any(d, estat, nou, vots):
+    """Desa el resultat de `decideix_any()` a la fitxa. Torna True si l'any ha canviat."""
+    d['any_v'], d['any_rev'], d['any_src'] = ANY_VERSIO, AVUI, clau_fonts_any(d)
+    d['any_fonts'] = vots
+    d.pop('any_dub', None)
+    if estat == 'ok':
+        d['any_ok'] = nou
+        return False
+    if estat == 'dubte':
+        d['any_dub'] = vots
+        d.pop('any_ok', None)
+        return False
+    if estat != 'canvia':
+        d.pop('any_ok', None)
+        return False
+    vell = str(d.get('any') or '')
+    d.setdefault('any_abans', vell)
+    d['any'] = nou
+    d['any_ok'] = nou
+    d['auto'] = sorted(set(d.get('auto') or []) | {'any'})
+    fonts_txt = ', '.join(f'{k} {v}' for k, v in vots.items())
+    log(f"  Any de «{d.get('titol', '')}»: {vell or '(buit)'} -> {nou} ({fonts_txt}); la carpeta es reanomenarà amb el NAS connectat")
+    try:
+        with open(os.path.join(comu.DADES, 'anys_corregits.txt'), 'a', encoding='utf-8') as f:
+            f.write(f"{AVUI}\t{d.get('id')}\t{d.get('titol', '')}\t{vell}\t{nou}\t{fonts_txt}\n")
+    except OSError:
+        pass
+    return True
+
+
+def revisa_anys(n=200, id_=None):
+    """Cada nit, una tanda de discos trobats a Discogs o MusicBrainz: si l'any de la fitxa no és el de l'original,
+    es corregeix (`decideix_any()`), i el guardià del format posa l'any bo a la carpeta del NAS. Primer els discos
+    on l'any ja sembla diferent (edició de Discogs o nom de la carpeta). Cada disc es mira un cop (`any_v`), i torna
+    a mirar-se si canvien les fonts enllaçades: si després el canvies a mà, es queda el teu."""
+    with comu.BLOC:
+        discs = llegeix('discs.json', [])
+    artistes = llegeix('artistes.json', {})
+    copia_anys_abans(discs)
+
+    def sembla_diferent(d):
+        a = str(d.get('any') or '')[:4]
+        o = str((d.get('versio') or {}).get('orig') or '')[:4]
+        m = CARPETA.match(d.get('carpeta') or '')
+        return not a or (o and o != a) or (m and m.group(2) != a)
+
+    if id_:
+        cua = [d for d in discs if str(d.get('id')) == str(id_)]
+    else:
+        cua = [d for d in discs if (d.get('any_v') != ANY_VERSIO or d.get('any_src') != clau_fonts_any(d))]
+        cua.sort(key=lambda d: not sembla_diferent(d))
+    cua = [d for d in cua if (d.get('discogs_release') or (d.get('fonts') or {}).get('MusicBrainz'))
+           and not cancons_soltes(artistes.get(str(d.get('artista')), ''), d.get('titol', ''))][:n]
+    if not cua:
+        return 0
+    resultat = {}
+    for d in cua:
+        try:
+            vots = anys_fonts(d)
+        except fonts.MBEnPausa:
+            continue            # MusicBrainz en pausa: es mirarà un altre dia, sense decidir amb una sola font
+        except Exception as e:
+            log(f'  Any de l\'original: error {e!r} («{d.get("titol", "")}»); la resta es mirarà un altre dia')
+            break
+        resultat[d['id']] = (d.get('any'), clau_fonts_any(d), vots, *decideix_any(d.get('any'), vots))
+    canviats = dubtes = 0
+    with comu.BLOC:
+        discs = llegeix('discs.json', [])
+        for d in discs:
+            if d.get('id') in resultat:
+                abans, src, vots, estat, nou = resultat[d['id']]
+                if d.get('any') != abans or clau_fonts_any(d) != src:
+                    continue            # l'has canviat mentrestant: mana el teu
+                canviats += aplica_any(d, estat, nou, vots)
+                dubtes += estat == 'dubte'
+        desa('discs.json', discs)
+    log(f"Any de l'original: {len(resultat)} discos mirats, {canviats} corregits"
+        + (f", {dubtes} on les fonts no coincideixen (no es toquen)" if dubtes else ''))
+    return len(resultat)
+
+
 def cua_guionet(titols, nom_art):
     """Reparació (07/12/2026): grups amb un guionet al nom («Lo-Pro»). Abans el programa partia «Lo-Pro - Battle Song»
     pel guionet i deixava el tema «Pro - Battle Song». Si la majoria dels temes (60 %) comencen amb el tros del nom
@@ -5256,6 +5422,14 @@ def main():
         except Exception as e:
             log(f'Estils per coincidència de fonts: error {e!r}')
         return
+    if a.mode == 'anys':
+        # només corregir l'any de l'original, una tanda de --n discos, i posar-lo a les carpetes del NAS
+        try:
+            revisa_anys(a.n)
+            formata_tots()
+        except Exception as e:
+            log(f"Any de l'original: error {e!r}")
+        return
     if a.mode == 'edicions':
         # només mirar quina edició és cada disc (reedicions), una tanda de --n discos
         try:
@@ -5330,6 +5504,10 @@ def main():
             except Exception as e:
                 log(f'Edicions: error {e!r}')
             try:
+                revisa_anys(int(CFG.get('anys_per_nit', 200) or 200))
+            except Exception as e:
+                log(f"Any de l'original: error {e!r}")
+            try:
                 revisa_estils(int(CFG.get('estils_per_nit', 200) or 200))
             except Exception as e:
                 log(f'Estils per coincidència de fonts: error {e!r}')
@@ -5391,6 +5569,11 @@ def main():
                 log(f"Artistes que són un any: error {e!r}")
         if a.mode in ('nit', 'tot', 'pendents', 'disc'):
             fets = tanda('tot' if a.mode == 'nit' else a.mode, a.n, a.id)
+            if a.mode == 'disc' and a.id:
+                try:
+                    revisa_anys(1, a.id)    # «Completa aquest disc» també corregeix l'any de l'original (27/12/2026)
+                except Exception as e:
+                    log(f"Any de l'original: error {e!r}")
             try:
                 unifica_estils()        # els estils dels discos nous, amb el mateix nom que els que ja hi ha
             except Exception as e:
