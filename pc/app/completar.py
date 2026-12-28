@@ -6039,8 +6039,11 @@ def main():
                 repara_artista_any()
             except Exception as e:
                 log(f"Artistes que són un any: error {e!r}")
-        if a.mode in ('nit', 'tot', 'pendents', 'disc', 'nous'):
-            fets = tanda({'nit': 'tot', 'nous': 'pendents'}.get(a.mode, a.mode), a.n, a.id)
+        # el botó «Busca discos nous al NAS» (mode «nas») també completa els discos nous que acaba de llegir (29/12/2026,
+        # Ignasi: «si li he demanat jo que mirés el NAS amb el botó»): abans només els llegia i quedaven pendents fins
+        # a la tasca de les 14:30
+        if a.mode in ('nit', 'tot', 'pendents', 'disc', 'nous', 'nas'):
+            fets = tanda({'nit': 'tot', 'nous': 'pendents', 'nas': 'pendents'}.get(a.mode, a.mode), a.n, a.id)
             if a.mode == 'disc' and a.id:
                 try:
                     revisa_anys(1, a.id)    # «Completa aquest disc» també corregeix l'any de l'original (27/12/2026)
