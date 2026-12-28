@@ -4751,7 +4751,17 @@ def anys_fonts(d):
             vots['Discogs'] = a
     m = _MB_RG.search(str((d.get('fonts') or {}).get('MusicBrainz') or ''))
     if m:
-        g = fonts._mb(f'/release-group/{m.group(1)}') or {}
+        # si MusicBrainz no respon (pausa després d'un 503, saturat, error de xarxa), es decideix amb Discogs, com els
+        # discos que només són a Discogs, i el disc es torna a mirar quan MusicBrainz respongui (28/12/2026: MusicBrainz
+        # va estar tot un dia sense respondre i no es corregia cap any)
+        try:
+            g = fonts._mb(f'/release-group/{m.group(1)}') or {}
+        except Exception as e:
+            if not vots:
+                raise
+            log(f"  Any de l'original: MusicBrainz no respon ({e!r}); es decideix amb Discogs i es tornarà a mirar")
+            vots['_sense_mb'] = True
+            return vots
         a = str(g.get('first-release-date') or '')[:4]
         if comu.any_valid(a):
             vots['MusicBrainz'] = a
@@ -4851,20 +4861,23 @@ def revisa_anys(n=200, id_=None):
         try:
             vots = anys_fonts(d)
         except fonts.MBEnPausa:
-            continue            # MusicBrainz en pausa: es mirarà un altre dia, sense decidir amb una sola font
+            continue            # només hi ha MusicBrainz i està en pausa: es mirarà un altre dia
         except Exception as e:
             log(f'  Any de l\'original: error {e!r} («{d.get("titol", "")}»); la resta es mirarà un altre dia')
             break
-        resultat[d['id']] = (d.get('any'), clau_fonts_any(d), vots, *decideix_any(d.get('any'), vots))
+        sense_mb = bool(vots.pop('_sense_mb', None))
+        resultat[d['id']] = (d.get('any'), clau_fonts_any(d), vots, sense_mb, *decideix_any(d.get('any'), vots))
     canviats = dubtes = 0
     with comu.BLOC:
         discs = llegeix('discs.json', [])
         for d in discs:
             if d.get('id') in resultat:
-                abans, src, vots, estat, nou = resultat[d['id']]
+                abans, src, vots, sense_mb, estat, nou = resultat[d['id']]
                 if d.get('any') != abans or clau_fonts_any(d) != src:
                     continue            # l'has canviat mentrestant: mana el teu
                 canviats += aplica_any(d, estat, nou, vots)
+                if sense_mb:
+                    d['any_src'] = src + '|sense MusicBrainz'    # es tornarà a mirar quan MusicBrainz respongui
                 dubtes += estat == 'dubte'
         desa('discs.json', discs)
     log(f"Any de l'original: {len(resultat)} discos mirats, {canviats} corregits"

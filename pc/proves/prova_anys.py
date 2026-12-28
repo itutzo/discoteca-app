@@ -88,6 +88,24 @@ C.revisa_anys(50)
 ds = {d['id']: d for d in comu.llegeix('discs.json', [])}
 comprova(ds['d1'].get('any_dub') and ds['d1']['any'] == '1998', 'fonts noves: es torna a mirar (ara és un dubte i no es toca)')
 
+# 2b. MusicBrainz no respon (28/12/2026, Andy McCoy «Building On Tradition»): es decideix amb Discogs i es torna a mirar
+def mb_caigut(p, **k):
+    raise fonts.MBEnPausa()
+fonts._mb = mb_caigut
+x = [{'id': 'm1', 'artista': 'a4', 'titol': 'Building On Tradition', 'any': '2003', 'discogs_release': 4, 'fonts': dict(mb('1'), Discogs='x')},
+     {'id': 'm2', 'artista': 'a4', 'titol': 'Nomes MB', 'any': '2003', 'fonts': mb('2')}]
+comu.desa('discs.json', x)
+C.revisa_anys(50)
+xs = {d['id']: d for d in comu.llegeix('discs.json', [])}
+comprova(xs['m1']['any'] == '1985' and xs['m1']['any_src'].endswith('sense MusicBrainz'), f"MusicBrainz no respon: es corregeix amb Discogs (2003 -> {xs['m1']['any']}) i queda per tornar a mirar")
+comprova(xs['m2']['any'] == '2003' and not xs['m2'].get('any_v'), 'només MusicBrainz i no respon: no es toca, es mirarà un altre dia')
+fonts._mb = lambda p, **k: MB.get(p)
+C.revisa_anys(50)
+xs = {d['id']: d for d in comu.llegeix('discs.json', [])}
+comprova(xs['m1']['any_src'] == C.clau_fonts_any(xs['m1']) and xs['m1'].get('any_fonts', {}).get('MusicBrainz') == '1990'
+         and xs['m1'].get('any_ok') == '1985', 'quan MusicBrainz torna a respondre, es torna a mirar (Discogs diu el de la fitxa: es queda)')
+comu.desa('discs.json', list(ds.values()))
+
 # 3. el guardià del format, amb un NAS fals
 nas = os.path.join(tmp, 'nas')
 os.makedirs(nas)
