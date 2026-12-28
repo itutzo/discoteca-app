@@ -10,6 +10,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import comu
 from comu import llegeix, desa, BLOC, log
+BLOC.ESPERA = 20      # la pàgina no espera més de 20 s si la tasca té les dades bloquejades (27/12/2026)
 
 PORT = 8800
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web')

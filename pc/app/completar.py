@@ -446,7 +446,7 @@ def parteix_carpeta(nom, net=True):
 
 # versió de la manera d'identificar els discos: si es canvia, tots els pendents es tornen a buscar a la passada següent
 # (sense esperar els 30 dies entre intents). 14/11/2026: país al final, parèntesis al final, artista i títol girats.
-IDENT_VERSIO = '2026-12-27b'          # 27/12/2026 (b): discos incomplets (cerca_aprox), temes de versions «Tema - Grup original» i els «no trobat» es tornen a buscar; 27/12/2026: noms d'escena «Artista-Títol-Any-GRUP»; abans 17/12/2026: marca «# 01» davant del número de pista; abans 09/12/2026: senzills de 2 temes a Apple Music; abans 08/12: any davant del títol, discos incomplets, Apple Music pels temes
+IDENT_VERSIO = '2026-12-27c'          # 27/12/2026 (c): músic escrit amb una lletra de diferència a Discogs (Sami/Sam Yaffa); (b): discos incomplets (cerca_aprox), temes de versions «Tema - Grup original» i els «no trobat» es tornen a buscar; 27/12/2026: noms d'escena «Artista-Títol-Any-GRUP»; abans 17/12/2026: marca «# 01» davant del número de pista; abans 09/12/2026: senzills de 2 temes a Apple Music; abans 08/12: any davant del títol, discos incomplets, Apple Music pels temes
 
 # notes entre parèntesis o claudàtors amb comes al nom de l'artista d'una carpeta baixada: no són del nom del grup
 # («Grease Helmet (FIN,pre-Ajattara,Amorphis,Amoral) [glam,hard-rock]» és «Grease Helmet», 14/11/2026)
@@ -552,7 +552,7 @@ def repara_pendents(id_=None):
         vells = 0
         if primer and id_ is None:
             for d in discs:
-                if d.get('no_trobat') and not d.get('fonts') and not d.get('reintenta') \
+                if (d.get('no_trobat') or d.get('id_temes')) and not d.get('fonts') \
                         and not cancons_soltes(artistes.get(str(d.get('artista')), ''), d.get('titol', '')):
                     for k in ('no_trobat', 'proc', 'id_temes', 'art_dg', 'ap_temes'):
                         d.pop(k, None)
@@ -2068,7 +2068,8 @@ def completa(d, artistes, estils_meus):
         if dg and antiga:
             art_dg = re.sub(r'\s*\(\d+\)$', '', dg.get('artista') or '').strip()
             if comu.mateix_artista(art_dg, nom_art) or comu.mateixos_musics(art_dg, nom_art) \
-                    or comu.mateix_artista(comu.artista_principal(art_dg), nom_art):
+                    or comu.mateix_artista(comu.artista_principal(art_dg), nom_art) \
+                    or artista_variant(art_dg, nom_art, dg.get('titol'), titol):
                 log(f"  Reconegut pels temes «{nom_art} - {titol}»: és el disc de Discogs «{art_dg} - {dg.get('titol')}» "
                     f"(l'artista i el títol de la fitxa no es toquen)")
             else:
@@ -2239,7 +2240,7 @@ def completa(d, artistes, estils_meus):
             log(f'  Temes mal escrits: error {e!r}')
     # 3b. Cançons que falten a la carpeta respecte a Discogs (norma del 14/11/2026)
     if dg and d.get('carpeta'):
-        marca_falten(d, dg.get('temes'))
+        marca_falten(d, dg.get('temes'), temes_originals(dg))
 
     # 4. Intèrprets
     if not d.get('interprets'):
@@ -4029,6 +4030,16 @@ def punts_edicio(meus, r):
     return (ig - 0.5 * abs(len(s) - len(meus)), ig)
 
 
+_VIDEO = re.compile(r'\b(DVD|Blu-?ray|VHS|Video|Laserdisc|UMD)\b', re.I)
+
+
+def es_video(r):
+    """Una edició en vídeo (DVD, Blu-ray, VHS) sense cap CD, vinil, casset ni arxius: no és el disc de la carpeta
+    (28/12/2026, Bloc Party «Silent Alarm» enllaçat a un DVD de concerts)."""
+    f = [x or '' for x in (r or {}).get('formats') or []]
+    return bool(f) and all(_VIDEO.search(x) for x in f)
+
+
 def millor_edicio(meus, rel, max_prova=6):
     """Norma prioritària de l'Ignasi (14/11 i 21/11/2026): l'edició de Discogs d'un disc es tria pel NOMBRE de temes i
     pels seus TÍTOLS, no pel nom. Si l'edició trobada no té els mateixos temes que la fitxa (la carpeta té el disc
@@ -4041,9 +4052,9 @@ def millor_edicio(meus, rel, max_prova=6):
     if not rel or len(meus) < 3:
         return rel
     punts = lambda r: punts_edicio(meus, r)
-    p0 = punts(rel)
+    p0 = punts(rel) if not es_video(rel) else (-999, 0)
     n_seus = len([t for t in rel.get('temes') or [] if NT(t.get('titol'))])
-    if n_seus == len(meus) and p0[1] == len(meus):
+    if n_seus == len(meus) and p0[1] == len(meus) and not es_video(rel):
         return rel
     mid = rel.get('master_id')
     if not mid:
@@ -4055,6 +4066,7 @@ def millor_edicio(meus, rel, max_prova=6):
     def pista(v):
         f = f"{v.get('format') or ''} {' '.join(v.get('major_formats') or [])}"
         p = -3 if re.search(r'Unofficial|Promo|CDr|Test Pressing', f, re.I) else 0
+        p -= 5 if _VIDEO.search(f) and not re.search(r'\b(CD|Vinyl|LP|Cassette|File)\b', f) else 0
         gran = re.search(r'Deluxe|Expanded|Limited|Special|Anniversary|Box|Edition|Remaster|Reissue|Bonus', f, re.I)
         p += 2 if (mes and gran) or (not mes and not gran) else 0
         return p + (1 if re.search(r'\b(CD|File)\b', f) else 0)
@@ -4065,7 +4077,7 @@ def millor_edicio(meus, rel, max_prova=6):
         if not i or i == rel.get('id'):
             continue
         r = DG.release(i)
-        if not r or not r.get('temes'):
+        if not r or not r.get('temes') or es_video(r):
             continue
         p = punts(r)
         if p[1] >= TEMES_ENCAIXA * len(meus) and p > pm:
@@ -4081,18 +4093,183 @@ def millor_edicio(meus, rel, max_prova=6):
 
 
 TEMES_ENCAIXA = 0.6
+FALT_VERSIO = 3         # 28/12/2026: els temes extra d'una edició ampliada que la carpeta no té no són «falten».
+# 27/12/2026: les cançons que falten es comparen amb els arxius de la carpeta, no amb la llista de la fitxa (fitxes de l'Access)
 TCOR_VERSIO = 2         # 21/11/2026: temes aparellats un a un, signes i parèntesis de Discogs, edició pels temes
 
 
-def marca_falten(d, temes_dg):
+def artista_variant(art_dg, nom_art, titol_dg, titol):
+    """El mateix músic escrit amb una lletra de diferència a Discogs («Sam Yaffa» / «Sami Yaffa», 27/12/2026). Per si
+    sol no n'hi ha prou (Ryan/Bryan Adams són dos músics), però aquí el disc ja s'ha trobat pels temes i, a més, ha de
+    tenir el mateix títol: llavors és el mateix disc. Només per enllaçar una fitxa antiga; el nom no es canvia."""
+    a, b = comu.N(art_dg or ''), comu.N(nom_art or '')
+    if not a or not b or len(a) < 5 or len(b) < 5:
+        return False
+    if SequenceMatcher(None, a, b).ratio() < 0.85:
+        return False
+    return comu.NT(titol_dg or '') == comu.NT(titol or '') or comu.tema_igual(titol_dg or '', titol or '')
+
+
+_FARCIT = re.compile(r'^\W*(silence|untitled|sin titulo|sense titol|hidden track|blank|data track|enhanced( cd)?( content)?|\[?no title\]?)\W*$'
+                     r'|\bvideo\b|\bvídeo\b|\bmaking of\b|\bdocumentary\b|\binterview\b|\bentrevista\b', re.I)
+
+
+def tema_de_farciment(t):
+    """Temes de Discogs que no són cançons de la carpeta: el silenci, «Untitled», els vídeos i el contingut multimèdia
+    d'un CD («Making Of The "Just Because" Video» de Jane's Addiction). No compten per a «Falten cançons»."""
+    return bool(_FARCIT.search(unicodedata.normalize('NFKD', t or '').encode('ascii', 'ignore').decode()))
+
+
+def _comenca_igual(a, b):
+    """«Tales» i «Tales From The Forest Of Gnomes»: un títol és el principi de l'altre (paraules senceres, 4 lletres o
+    més). Només per a «Falten cançons», que és un avís, no per identificar discos."""
+    def paraules(t):
+        t = unicodedata.normalize('NFKD', re.sub(r'\s*[\(\[].*$', '', t or '')).encode('ascii', 'ignore').decode().lower()
+        return [w for w in re.findall(r'[a-z0-9]+', t) if w not in ('the', 'a', 'an')]
+    x, y = paraules(a), paraules(b)
+    if not x or not y:
+        return False
+    curt, llarg = (x, y) if len(x) <= len(y) else (y, x)
+    return len(''.join(curt)) >= 4 and llarg[:len(curt)] == curt
+
+
+_EXTRA = re.compile(r'\b(bonus|demo|live|en directe|en vivo|remix|mix|acoustic|ac[uú]stic|alternate|alternative|'
+                    r'instrumental|version|versi[oó]n|take|outtake|session|edit|rehearsal|early|rough|single|b-side|'
+                    r'unreleased|in[eè]dit|remaster(ed)?|mono|stereo|radio)\b', re.I)
+
+
+def temes_originals(rel):
+    """Els temes de l'edició original d'un disc: la llista de la versió principal de Discogs (`master`), que és la del
+    disc tal com es va publicar, sense els temes extra de les reedicions (Deluxe, japonesa, ampliada...). Torna una
+    llista de títols, o None si el disc no té versió principal (28/12/2026)."""
+    if not rel or not rel.get('master_id'):
+        return None
+    try:
+        m = rel.get('master') or DG.api(f"/masters/{rel['master_id']}") or {}
+    except Exception:
+        return None
+    t = [x.get('title', '') for x in fonts._pistes(m.get('tracklist') or []) if NT(x.get('title'))]
+    return t or None
+
+
+def _parentesi_dins(a, b):
+    """«In A Moment (Remix)» i «In A Moment (Toydrum Remix)»: el mateix títol fora del parèntesi i totes les paraules
+    d'un parèntesi són a l'altre. Només per a «Falten cançons»."""
+    def parts(t):
+        m = re.match(r'^(.*?)\s*[\(\[](.*)[\)\]]\s*$', t or '')
+        return (m.group(1), set(re.findall(r'\w+', m.group(2).lower()))) if m else (t, set())
+    (ta, pa), (tb, pb) = parts(a), parts(b)
+    if not NT(ta) or comu.NT(ta) != comu.NT(tb) or not (pa or pb):
+        return False
+    curt, llarg = (pa, pb) if len(pa) <= len(pb) else (pb, pa)
+    return bool(curt) and curt <= llarg
+
+
+def marca_falten(d, temes_dg, base=None):
     """Norma de l'Ignasi (14/11/2026): si a la carpeta del NAS li falten cançons respecte a la llista del disc a Discogs
     («Mothership Connection» només tenia la pista 7), la fitxa ho avisa (camp `falten`: els títols que no hi són).
-    Només si la carpeta té menys temes que el disc de Discogs; si té els mateixos o més, no s'avisa. Torna la llista."""
-    d['falt_rev'] = AVUI
-    seus = [t.get('titol') for t in temes_dg or [] if NT(t.get('titol'))]
-    meus = comu.neteja_titols_temes([t[1] for t in d.get('temes') or [] if len(t) > 1 and t[1]],
-                                    '', d.get('titol', '')) if d.get('carpeta') else []
-    falten = [t for t in seus if not any(comu.tema_igual(t, u) for u in meus)] if meus and len(meus) < len(seus) else []
+    Només si la carpeta té menys temes que el disc de Discogs; si té els mateixos o més, no s'avisa. Torna la llista.
+    27/12/2026: es compara amb els arxius de la carpeta (no amb la llista de la fitxa de l'Access), un a un
+    (`aparella_temes`: «Epistrophy» de la carpeta no val per als dos «Epistrophy» de Discogs), sense comptar el
+    silenci, «Untitled» ni els vídeos, i un arxiu sense títol («10 - -.mp3») val pel tema de Discogs del seu número."""
+    d['falt_rev'], d['falt_v'] = AVUI, FALT_VERSIO
+    seus_t = [t for t in temes_dg or [] if NT(t.get('titol')) and not tema_de_farciment(t.get('titol'))]
+    seus = [t.get('titol') for t in seus_t]
+    # 27/12/2026 (Monk «At Carnegie Hall»): mana el que hi ha a la carpeta (els noms dels arxius, sense obrir-los),
+    # no la llista de la fitxa: les fitxes de l'Access porten la llista sencera encara que a la carpeta en faltin
+    temes_f = [list(t) for t in d.get('temes') or [] if len(t) > 1]
+    if d.get('carpeta'):
+        de_carpeta = temes_carpeta(d, complets=True)
+        if de_carpeta:
+            temes_f = de_carpeta
+    if not d.get('carpeta'):
+        temes_f = []
+    amb_titol = [t[1] for t in temes_f if NT(t[1])]
+    sense_titol = {str(t[0]).lstrip('0') for t in temes_f if not NT(t[1]) and str(t[0]).strip()}
+    meus = comu.neteja_titols_temes(amb_titol, '', d.get('titol', '')) if amb_titol else []
+    falten = []
+    if meus and len(temes_f) < len(seus):
+        # primer els parèntesis equivalents («In A Moment (Remix)» = «(Toydrum Remix)»), abans que l'aparellament
+        # general doni aquest arxiu a un altre tema amb el mateix títol («(Alternative Version)», Stereophonics)
+        parells, presos0 = {}, set()
+        for i, m in enumerate(meus):
+            j = next((j for j, u in enumerate(seus) if j not in presos0 and comu.NT(m) == comu.NT(u)), None)
+            if j is None and re.search(r'[\(\[]', m):
+                j = next((j for j, u in enumerate(seus) if j not in presos0 and _parentesi_dins(m, u)), None)
+            if j is not None:
+                parells[i] = j
+                presos0.add(j)
+        resta_m = [i for i in range(len(meus)) if i not in parells]
+        resta_s = [j for j in range(len(seus)) if j not in presos0]
+        for a_, b_ in comu.aparella_temes([meus[i] for i in resta_m], [seus[j] for j in resta_s]).items():
+            parells[resta_m[a_]] = resta_s[b_]
+        lliures = [i for i in range(len(meus)) if i not in parells]
+        presos = set(parells.values())
+        for j, u in enumerate(seus):
+            if j in presos:
+                continue
+            i = next((i for i in lliures if _comenca_igual(meus[i], u)), None)
+            if i is not None:
+                lliures.remove(i)
+                continue
+            # dos temes en un sol arxiu («01 - Intro - Come Back Home» = «Intro» i «Come Back Home», Pete Yorn)
+            if any(p_ and any(comu.tema_igual(x, u) for x in p_) for p_ in (comu.parts_guio(m) for m in meus)):
+                continue
+            # «Hoodoo / Voodoo Medicine Man» de Discogs és l'arxiu «Voodoo Medicine Man» (Aerosmith «Pump»)
+            if ' / ' in u and any(comu.tema_igual(x.strip(), m) for x in u.split(' / ') for m in meus):
+                continue
+            # trossos d'una mateixa pista a Discogs («9a»/«9b» o «9.1»/«9.2»: «Hoodoo» i «Voodoo Medicine Man», Aerosmith «Pump»): si la
+            # carpeta en té un, l'arxiu és la pista sencera
+            pos = str(seus_t[j].get('n') or '')
+            mb_ = re.match(r'^(.*\d)(?:[a-z]|\.\d+)$', pos, re.I)
+            if mb_ and any(k != j and k in presos and re.match(re.escape(mb_.group(1)) + r'(?:[a-z]|\.\d+)$', str(seus_t[k].get('n') or ''), re.I)
+                           for k in range(len(seus_t))):
+                continue
+            # «In A Moment (Remix)» de la carpeta = «In A Moment (Toydrum Remix)» de Discogs (Stereophonics): el mateix
+            # títol i les paraules del parèntesi d'un són dins del de l'altre
+            i = next((i for i in lliures if _parentesi_dins(meus[i], u)), None)
+            if i is not None:
+                lliures.remove(i)
+                continue
+            # un arxiu sense títol («10 - -.mp3») val pel tema del seu número (la posició a Discogs o l'ordre)
+            n = re.sub(r'^\D*', '', str(seus_t[j].get('n') or '')).lstrip('0')
+            ordre = str(j + 1)
+            k = n if n in sense_titol else ordre if ordre in sense_titol else None
+            if k:
+                sense_titol.discard(k)
+                continue
+            falten.append(u)
+    # 28/12/2026 (norma de l'Ignasi: «hi ha que poder diferenciar entre el disc original i edicions especials que
+    # tinguin temes extres»): un tema que l'edició triada té i l'original no (Deluxe, japonesa, ampliada) només és una
+    # cançó que falta si la carpeta ja porta algun tema extra d'aquesta edició; si no, la carpeta és el disc original
+    # i aquests temes van a part, com a informació (`extres_ed`). Sense versió principal, compten com a extra els temes
+    # amb nota d'edició («(Bonus Track)», «(Demo)», «(Live At KCRW)»...).
+    extres = []
+    if falten:
+        if base:
+            pb = comu.aparella_temes(seus, base)
+            es_extra = lambda j: j not in pb
+        else:
+            es_extra = lambda j: bool(re.search(r'[\(\[]', seus[j]) and _EXTRA.search(seus[j]))
+        idx = {}
+        for j, u in enumerate(seus):
+            idx.setdefault(u, []).append(j)
+        extra_j = {j for j in range(len(seus)) if es_extra(j)}
+        if extra_j and len(extra_j) < len(seus):
+            p_meus = comu.aparella_temes(meus, seus) if meus else {}
+            te_extra = any(j in extra_j for j in p_meus.values())
+            if not te_extra:
+                usats = set()
+                nous = []
+                for u in falten:
+                    j = next(j for j in idx[u] if j not in usats)
+                    usats.add(j)
+                    (extres if j in extra_j else nous).append(u)
+                falten = nous
+    if extres:
+        d['extres_ed'] = extres[:30]
+    else:
+        d.pop('extres_ed', None)
     if falten:
         if d.get('falten') != falten[:30]:
             log(f"  A la carpeta li falten {len(falten)} temes respecte a Discogs: {', '.join(falten[:5])}"
@@ -4338,9 +4515,14 @@ def revisa_falten(n=150):
     la fitxa ho avisa (`marca_falten()`). Fa servir la memòria de consultes de Discogs."""
     with comu.BLOC:
         discs = llegeix('discs.json', [])
+    artistes = llegeix('artistes.json', {})
     # també els que encara no s'han revisat per si tenen temes mal escrits (camp tcor_rev, 14/11/2026)
     # (21/11/2026: TCOR_VERSIO; quan canvia la manera de corregir els temes o de triar l'edició, es tornen a mirar tots)
-    cua = [d for d in discs if d.get('discogs_release') and (d.get('carpeta') and not d.get('falt_rev') or d.get('tcor_v') != TCOR_VERSIO)][:n]
+    # (27/12/2026: FALT_VERSIO; les fitxes amb la llista de temes de l'Access, no la de la carpeta, es tornen a mirar)
+    # (28/12/2026: FALT_VERSIO 3; també les que ja avisen, per treure'n els temes extra d'edicions ampliades)
+    cua = [d for d in discs if d.get('discogs_release') and (
+        d.get('carpeta') and (not d.get('falt_rev') or d.get('falt_v') != FALT_VERSIO and (d.get('falten') or 'temes' not in (d.get('auto') or [])))
+        or d.get('tcor_v') != TCOR_VERSIO)][:n]
     if not cua:
         return 0
     resultat = {}
@@ -4350,6 +4532,18 @@ def revisa_falten(n=150):
             # l'edició amb els mateixos temes que la fitxa (nombre i títols), no la primera que es va trobar
             if rel and not cancons_soltes('', d.get('titol', '')):
                 rel = millor_edicio([t[1] for t in d.get('temes') or [] if len(t) > 1], rel)
+            # 28/12/2026 (Bloc Party «Silent Alarm»): la fitxa era d'un DVD amb fitxa principal pròpia, sense cap CD
+            # entre les seves edicions: el disc es torna a buscar pels temes de la carpeta (mai un vídeo)
+            if rel and es_video(rel):
+                temes_c = temes_carpeta(d) if d.get('carpeta') else []
+                nom = (artistes or {}).get(str(d.get('artista')), '')
+                r2 = DG.cerca_per_temes(temes_c, d.get('any', ''), d.get('titol', ''), nom) if len(temes_c) >= 3 else None
+                if r2 and r2.get('id') and not es_video(r2):
+                    r2 = DG.release(r2['id']) or r2
+                    log(f"  Discogs: {d.get('titol')} estava enllaçat a un vídeo; edició pels temes: {r2.get('url')}")
+                    rel = r2
+                else:
+                    rel = None          # sense edició bona, no s'avisa de res
         except Exception as e:
             log(f'  Temes que falten: error {e!r}')
             break
@@ -4357,15 +4551,15 @@ def revisa_falten(n=150):
             x = {'temes': [list(t) for t in d.get('temes') or []], 'titol': d.get('titol'), 'carpeta': d.get('carpeta'),
                  'nas_t': d.get('nas_t'), 'nas_t0': d.get('nas_t')}
             corregits = corregeix_temes(x, rel.get('temes'))
-            falten = marca_falten(x, rel.get('temes')) if d.get('carpeta') else []
+            falten = marca_falten(x, rel.get('temes'), temes_originals(rel)) if d.get('carpeta') else []
             nova = rel if rel.get('id') != d['discogs_release'] else None
-            resultat[d['id']] = (falten, x.get('falt_rev'), x if corregits else None, nova)
+            resultat[d['id']] = (falten, x.get('falt_rev'), x if corregits else None, nova, x.get('extres_ed'))
     with comu.BLOC:
         discs = llegeix('discs.json', [])
         n_falten = 0
         for d in discs:
             if d.get('id') in resultat:
-                falten, data, x, nova = resultat[d['id']]
+                falten, data, x, nova, extres = resultat[d['id']]
                 d['tcor_rev'], d['tcor_v'] = AVUI, TCOR_VERSIO
                 if nova:
                     # l'edició bona: enllaç, segell i edició posats pel programa (els teus camps, el número de
@@ -4391,11 +4585,16 @@ def revisa_falten(n=150):
                 if not data:
                     continue
                 d['falt_rev'] = data
+                d['falt_v'] = FALT_VERSIO
                 if falten:
                     d['falten'] = falten[:30]
                     n_falten += 1
                 else:
                     d.pop('falten', None)
+                if extres:
+                    d['extres_ed'] = extres
+                else:
+                    d.pop('extres_ed', None)
         desa('discs.json', discs)
     log(f'Temes que falten: {len(resultat)} discos comparats amb Discogs, {n_falten} amb cançons que falten a la carpeta')
     return len(resultat)
@@ -5136,15 +5335,18 @@ def arregla_noms_nas():
     desa('migracions.json', fetes)
 
 
-def temes_carpeta(d):
+def temes_carpeta(d, complets=False):
     """Els títols dels temes de la carpeta del NAS (dels noms dels arxius, sense obrir-los), per comparar amb
-    Discogs quan la fitxa no en té."""
+    Discogs quan la fitxa no en té. Amb `complets`, tots els temes [número, títol, …], també els que no tenen títol."""
     c = d.get('carpeta')
     ruta = os.path.join(CFG.get('carpeta_musica', r'C:\SynologyMusic\Mi Musica'), c or '')
     if not c or not os.path.isdir(ruta):
         return []
     try:
-        return [t[1] for t in temes_de_noms(arxius_de(ruta)) if t[1]]
+        temes = temes_de_noms(arxius_de(ruta))
+        if complets:
+            return [list(t[:2]) if re.sub(r'[\W_]', '', t[1] or '') else [t[0], ''] for t in temes]
+        return [t[1] for t in temes if t[1]]
     except OSError:
         return []
 
