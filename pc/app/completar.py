@@ -4015,13 +4015,17 @@ def normalitza_numeros_tots():
         fets = []
         for d in discs:
             abans = firma_temes(d.get('temes') or [])
-            if d.get('temes') and normalitza_numeros(d['temes']):
+            netejat = False
+            for t in d.get('temes') or []:      # cua de còpia de conflicte del Synology dins el títol (28/12/2026)
+                if len(t) > 1 and isinstance(t[1], str) and comu.sense_conflicte(t[1]) != t[1]:
+                    t[1], netejat = comu.sense_conflicte(t[1]), True
+            if d.get('temes') and (normalitza_numeros(d['temes']) or netejat):
                 fets.append(d)
                 if d.get('nas_t') == abans:
                     d['nas_t'] = firma_temes(d['temes'])    # el format nou no vol dir que hagis canviat els temes
         if fets:
             desa('discs.json', discs)
-            log(f"Números de pista: {len(fets)} discos passen de «101, 102…» a «Disc 1 01»: "
+            log(f"Números de pista i títols de conflicte: {len(fets)} discos arreglats: "
                 + ', '.join(d.get('titol', '') for d in fets[:8]) + ('…' if len(fets) > 8 else ''))
     return len(fets)
 
