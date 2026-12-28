@@ -4818,6 +4818,31 @@ def _paraules(s):
     return ' '.join(re.findall(r'[a-z0-9]+', unicodedata.normalize('NFD', str(s or '')).encode('ascii', 'ignore').decode().lower()))
 
 
+_ANY_CREDIT = re.compile(r'(?:℗|©|\(p\)|\(c\)|\bp\s*&\s*c\b|\bcopyright\b|\bphonographic\b)\s*(?:(?:&|and|/)\s*(?:℗|©|\(p\)|\(c\))\s*)?((?:19|20)\d{2})',
+                        re.I)
+
+
+def any_edicio(r, original=''):
+    """L'any de l'edició de Discogs triada i d'on surt (28/12/2026: moltes reedicions, com les de Collectables, no
+    tenen data a Discogs i la fitxa deia «Reedició» sense any). Per ordre: la data de Discogs; l'any més recent dels
+    crèdits ℗/© de les notes de l'edició (només si és posterior a l'original: el ℗ de l'any de l'original és el de la gravació); l'edició de MusicBrainz amb el
+    mateix codi de barres o núm. de catàleg. Si cap font no ho diu, ('', ''): mai s'endevina."""
+    a = str(r.get('any') or '')[:4]
+    if re.match(r'(19|20)\d{2}$', a):
+        return a, 'discogs'
+    anys = [x for x in _ANY_CREDIT.findall(r.get('notes') or '') if not original or x > original]
+    if anys:
+        return max(anys), 'credits'
+    try:
+        a = fonts.mb_any_edicio(r.get('barcode'), r.get('catno'), r.get('segell'), r.get('titol'))
+    except Exception as e:
+        log(f'  Edició: MusicBrainz no ha respost per l\'any ({e!r})')
+        a = ''
+    if a and (not original or a >= original):
+        return a, 'musicbrainz'
+    return '', ''
+
+
 def detecta_versio(d, rel_actual=None):
     """Quina edició del disc és la de la carpeta. Torna el diccionari per al camp `versio` o None si no se'n sap res.
     `re`: True si és una reedició; `any`, `segell`, `pais`, `format`: de l'edició triada; `extra`: temes de més que
@@ -4866,21 +4891,25 @@ def detecta_versio(d, rel_actual=None):
                 millor = (punts, r, len(seus), i == m.get('main_release'))
         if millor:
             _, r, n_seus, principal = millor
-            any_r = str(r.get('any') or '')[:4]
+            any_r, any_font = any_edicio(r, original)
             desc = [x for x in r.get('desc') or [] if x not in ('Album', 'LP', 'Stereo')]
             re_ = bool((any_r and original and any_r > original) or _REED_DG.search(' '.join(desc)))
             orig = DG.release(m['main_release']) if m.get('main_release') and not principal else r
             n_orig = len((orig or {}).get('temes') or []) or n_seus
             return {'re': re_, 'any': any_r, 'segell': r.get('segell', ''), 'pais': r.get('pais', ''),
                     'format': ', '.join(dict.fromkeys((r.get('formats') or []) + desc)), 'dg': r.get('id'),
-                    'extra': max(0, len(meus) - n_orig), 'nota': nota, 'font': 'discogs', 'orig': original}
+                    'extra': max(0, len(meus) - n_orig), 'nota': nota, 'font': 'discogs', 'orig': original,
+                    'any_font': any_font}
     # sense Discogs (o cap edició no encaixa): només el que diu el nom de la carpeta
     if nota and (_REED.search(nota) or (any_nota and original and any_nota != original)):
         return {'re': True, 'any': any_nota if any_nota != original else '', 'nota': nota, 'font': 'carpeta'}
     return None
 
 
-def revisa_versions(n=100):
+VER_ANY = 1      # puja-ho si canvia la manera de trobar l'any de l'edició: les reedicions sense any es tornen a mirar
+
+
+def revisa_versions(n=100, id_=None):
     """Cada nit, una tanda de discos amb carpeta: quina edició és la de la carpeta (`detecta_versio()`). Es torna a
     mirar si la carpeta canvia (`nas_m`) o al cap de 180 dies. Unes 6-8 consultes a Discogs per disc."""
     with comu.BLOC:
@@ -4888,7 +4917,11 @@ def revisa_versions(n=100):
     vell = (datetime.date.today() - datetime.timedelta(days=180)).isoformat()
     artistes = llegeix('artistes.json', {})
     cua = [d for d in discs if d.get('carpeta') and d.get('temes') and not cancons_soltes(artistes.get(str(d.get('artista')), ''), d.get('titol', ''))
-           and (not d.get('ver_rev') or d.get('ver_m') != d.get('nas_m') or d['ver_rev'] < vell)][:n]
+           and (not d.get('ver_rev') or d.get('ver_m') != d.get('nas_m') or d['ver_rev'] < vell
+                # reedicions sense any (abans no es buscava als crèdits ni a MusicBrainz): un cop més (28/12/2026)
+                or ((d.get('versio') or {}).get('re') and not d['versio'].get('any') and d.get('ver_any') != VER_ANY))][:n]
+    if id_ is not None:     # «Completa aquest disc»: també quina edició és, encara que ja s'hagués mirat (28/12/2026)
+        cua = [d for d in discs if str(d.get('id')) == str(id_) and d.get('carpeta') and d.get('temes')]
     if not cua:
         return 0
     resultat = {}
@@ -4906,7 +4939,7 @@ def revisa_versions(n=100):
         for d in discs:
             if d.get('id') in resultat:
                 v = resultat[d['id']]
-                d['ver_rev'], d['ver_m'] = AVUI, d.get('nas_m')
+                d['ver_rev'], d['ver_m'], d['ver_any'] = AVUI, d.get('nas_m'), VER_ANY
                 if v:
                     d['versio'] = v
                     n_re += bool(v.get('re'))
@@ -5846,6 +5879,10 @@ def main():
                     revisa_anys(1, a.id)    # «Completa aquest disc» també corregeix l'any de l'original (27/12/2026)
                 except Exception as e:
                     log(f"Any de l'original: error {e!r}")
+                try:
+                    revisa_versions(1, a.id)    # i quina edició és la de la carpeta, amb l'any (28/12/2026)
+                except Exception as e:
+                    log(f'Edicions: error {e!r}')
             try:
                 unifica_estils()        # els estils dels discos nous, amb el mateix nom que els que ja hi ha
             except Exception as e:
