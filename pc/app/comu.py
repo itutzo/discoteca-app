@@ -393,6 +393,43 @@ def adreca_nas():
     return None
 
 
+# 28/12/2026: el Synology Drive estava tancat de 15:01 a 15:41 i a les 15:40 el guardià va canviar l'any de 218
+# carpetes: el NAS responia, però el client no era en marxa per veure els canvis de nom. En tornar-se a obrir, va
+# tornar a baixar les carpetes amb el nom vell i va pujar les noves com si fossin discos nous (discos doblats).
+# Ara, a més del NAS, cal que el client (el seu «daemon») sigui en marxa.
+_PID_SYNO = re.compile(r'^\d{4}-\d\d-\d\dT[\d:]+ \(\s*(\d+):')
+_SYNO_PARA = ('unlink daemon', 'WorkerManager: stop all worker')
+_SYNO_ENGEGA = 'is now running in the background'
+
+
+def syno_en_marxa():
+    """(True/False, motiu): el client del Synology Drive és en marxa. Ho diu el seu registre (daemon.log): l'última
+    línia porta el número del procés, que ha de ser viu, i després de l'últim «engegat» no hi pot haver «aturat».
+    Si no hi ha registre (no és aquest PC o no hi ha Synology Drive), True, com abans."""
+    try:
+        logs = [os.path.join(SYNO, 'log', f) for f in os.listdir(os.path.join(SYNO, 'log')) if f.startswith('daemon.log')]
+    except OSError:
+        return True, ''
+    if not logs:
+        return True, ''
+    linies = _cua(max(logs, key=lambda f: os.path.getmtime(f) if os.path.exists(f) else 0), 65536)
+    para = max((i for i, l in enumerate(linies) if any(m in l for m in _SYNO_PARA)), default=-1)
+    engega = max((i for i, l in enumerate(linies) if _SYNO_ENGEGA in l), default=-1)
+    if para > engega:
+        return False, 'el Synology Drive està tancat'
+    pid = next((m.group(1) for m in map(_PID_SYNO.match, reversed(linies)) if m), None)
+    if pid and os.name == 'nt':
+        try:
+            import subprocess
+            r = subprocess.run(['tasklist', '/FI', f'PID eq {pid}', '/NH', '/FO', 'CSV'], capture_output=True,
+                               text=True, timeout=15, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            if r.returncode == 0 and f'"{pid}"' not in r.stdout:
+                return False, 'el Synology Drive està tancat'
+        except Exception:
+            pass        # si no es pot preguntar a Windows, es fa cas del registre
+    return True, ''
+
+
 def nas_connectat(cache=120):
     """True si es poden reanomenar carpetes i arxius del NAS sense perill: el NAS respon a la xarxa de casa i el
     Synology Drive no està donant errors de connexió ara mateix. Si no se sap l'adreça del NAS, True (com abans)."""
@@ -416,6 +453,8 @@ def nas_connectat(cache=120):
         recent = False
     if ok and recent and any(_ERR_SYNO.search(l) for l in _cua(ui, 8192)[-15:]):
         ok, motiu = False, 'el Synology Drive té errors de connexió'
+    if ok:
+        ok, motiu = syno_en_marxa()
     if not ok and _nas['ok']:
         log(f'  NAS: {motiu}; no es canvia cap nom de carpeta ni d\'arxiu fins que torni la connexió')
     _nas.update(t=time.time(), ok=ok)

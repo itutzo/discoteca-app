@@ -1202,6 +1202,10 @@ def guardia_carpetes(discs, arrel, mtimes, artistes, informe):
         c = d.get('carpeta')
         if c not in mtimes:
             continue
+        if canvi and canvi % 20 == 0 and not comu.nas_connectat(cache=0):
+            # 28/12/2026: cada 20 canvis de nom es torna a mirar que el Synology Drive segueix en marxa
+            informe.append('Guardià aturat a mitja feina: el Synology Drive ha deixat de respondre')
+            break
         m = CARPETA.match(c)
         art_nom = artistes.get(str(d.get('artista')), '')
         any_f = str(d.get('any') or '').strip()
@@ -1305,6 +1309,76 @@ def qualitat_carpeta(ruta):
                     pass
                 flac += ext in SENSE_PERDUA
     return (1 if flac and flac * 2 >= len(mides) else 0, sum(mides) / len(mides) if mides else 0)
+
+
+def firma_arxius(ruta):
+    """Els arxius de música d'una carpeta amb la seva mida: [(subcarpeta/nom en minúscules, mida)], ordenats. Només
+    llegeix noms i mides (no obre ni descarrega res, tampoc els arxius «a demanda» del Synology Drive)."""
+    f = []
+    for root, _, files in os.walk(ruta):
+        sub = os.path.relpath(root, ruta)
+        for a in files:
+            if os.path.splitext(a)[1].lower() in EXT:
+                f.append(((a if sub == '.' else os.path.join(sub, a)).lower(), os.path.getsize(os.path.join(root, a))))
+    return tuple(sorted(f))
+
+
+def treu_carpetes_bessones(discs, arrel, mtimes, informe):
+    """Norma de l'Ignasi (05/11/2026, tot el que està repetit va a la paperera) i cas del 28/12/2026: el Synology
+    Drive, tancat mentre el guardià canviava l'any de 218 carpetes, en tornar-se a obrir va tornar a baixar les
+    carpetes amb el nom d'abans. Una carpeta sense fitxa que té exactament els mateixos arxius (3 o més, el mateix
+    nom i la mateixa mida) que la carpeta d'una fitxa és una còpia: va a «.Paperera duplicats <data>» i es queda la
+    de la fitxa. Si cap de les dues té fitxa, o en tenen totes dues, no es toca (va a l'informe). Torna quantes
+    carpetes ha mogut."""
+    de_fitxa = {d.get('carpeta') for d in discs if d.get('carpeta') in mtimes}
+    grups = {}
+    for c in mtimes:
+        if c.startswith('.'):
+            continue
+        try:
+            f = firma_arxius(os.path.join(arrel, c))
+        except OSError:
+            continue
+        if len(f) >= 3:
+            grups.setdefault(f, []).append(c)
+    ig = llegeix('ignorats.json', {'artistes': [], 'discos': []})
+    paperera = os.path.join(arrel, f'.Paperera duplicats {AVUI}')
+    canvi = 0
+    for cs in grups.values():
+        if len(cs) < 2:
+            continue
+        amb = [c for c in cs if c in de_fitxa]
+        if len(amb) != 1:
+            informe.append(f'Carpetes bessones sense tocar ({"cap té fitxa" if not amb else "totes tenen fitxa"}): '
+                           + '; '.join(f'«{c}»' for c in sorted(cs)))
+            continue
+        queda = amb[0]
+        for fora in cs:
+            if fora == queda:
+                continue
+            desti = os.path.join(paperera, fora)
+            try:
+                os.makedirs(paperera, exist_ok=True)
+                if os.path.exists(desti):
+                    desti = f'{desti} ({int(time.time())})'
+                os.rename(os.path.join(arrel, fora), desti)
+            except OSError as e:
+                log(f'  NAS: ara no puc moure la carpeta repetida «{fora}» ({e}); s\'hi tornarà a provar')
+                continue
+            try:
+                with open(os.path.join(comu.DADES, f'duplicats_moguts_{AVUI}.txt'), 'a', encoding='utf-8') as r:
+                    r.write(f'{datetime.datetime.now():%H:%M:%S}\tcarpeta bessona\t{fora}\t-> {os.path.relpath(desti, arrel)}'
+                            f'\t(es queda «{queda}», la de la fitxa: els mateixos arxius)\n')
+            except OSError:
+                pass
+            mtimes.pop(fora, None)
+            ig['carpetes'] = [x for x in ig.get('carpetes', []) if x != fora]
+            canvi += 1
+            log(f'  NAS: «{fora}» té els mateixos arxius que «{queda}» (la de la fitxa): moguda a «.Paperera duplicats {AVUI}»')
+    if canvi:
+        desa('ignorats.json', ig)
+        log(f'  NAS: {canvi} carpetes bessones (còpies exactes) mogudes a «Mi Musica\\.Paperera duplicats {AVUI}»')
+    return canvi
 
 
 def treu_carpetes_repetides(discs, arrel, mtimes, informe):
@@ -1784,6 +1858,12 @@ def formata_tots():
         mtimes = {e.name: e.stat().st_mtime for e in os.scandir(arrel) if e.is_dir()}
         canvi = total = 0
         informe = []
+        # 28/12/2026: carpetes bessones (els mateixos arxius, amb el mateix nom i la mateixa mida, que la carpeta d'una
+        # fitxa), com les que va tornar a baixar el Synology Drive amb el nom d'abans d'un canvi d'any: a la paperera
+        try:
+            canvi += treu_carpetes_bessones(discs, arrel, mtimes, informe)
+        except Exception as e:
+            log(f'  NAS: error buscant carpetes bessones {e!r}')
         # guardià (22/11/2026): un disc copiat de nou quan ja hi era (dues carpetes amb els mateixos temes): una a la paperera
         try:
             canvi += treu_carpetes_repetides(discs, arrel, mtimes, informe)
