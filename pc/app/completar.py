@@ -4189,7 +4189,20 @@ def marca_falten(d, temes_dg, base=None):
     meus = comu.neteja_titols_temes(amb_titol, '', d.get('titol', '')) if amb_titol else []
     falten = []
     if meus and len(temes_f) < len(seus):
-        parells = comu.aparella_temes(meus, seus)
+        # primer els parèntesis equivalents («In A Moment (Remix)» = «(Toydrum Remix)»), abans que l'aparellament
+        # general doni aquest arxiu a un altre tema amb el mateix títol («(Alternative Version)», Stereophonics)
+        parells, presos0 = {}, set()
+        for i, m in enumerate(meus):
+            j = next((j for j, u in enumerate(seus) if j not in presos0 and comu.NT(m) == comu.NT(u)), None)
+            if j is None and re.search(r'[\(\[]', m):
+                j = next((j for j, u in enumerate(seus) if j not in presos0 and _parentesi_dins(m, u)), None)
+            if j is not None:
+                parells[i] = j
+                presos0.add(j)
+        resta_m = [i for i in range(len(meus)) if i not in parells]
+        resta_s = [j for j in range(len(seus)) if j not in presos0]
+        for a_, b_ in comu.aparella_temes([meus[i] for i in resta_m], [seus[j] for j in resta_s]).items():
+            parells[resta_m[a_]] = resta_s[b_]
         lliures = [i for i in range(len(meus)) if i not in parells]
         presos = set(parells.values())
         for j, u in enumerate(seus):
@@ -4205,11 +4218,11 @@ def marca_falten(d, temes_dg, base=None):
             # «Hoodoo / Voodoo Medicine Man» de Discogs és l'arxiu «Voodoo Medicine Man» (Aerosmith «Pump»)
             if ' / ' in u and any(comu.tema_igual(x.strip(), m) for x in u.split(' / ') for m in meus):
                 continue
-            # trossos d'una mateixa pista a Discogs («9a Hoodoo», «9b Voodoo Medicine Man», Aerosmith «Pump»): si la
+            # trossos d'una mateixa pista a Discogs («9a»/«9b» o «9.1»/«9.2»: «Hoodoo» i «Voodoo Medicine Man», Aerosmith «Pump»): si la
             # carpeta en té un, l'arxiu és la pista sencera
             pos = str(seus_t[j].get('n') or '')
-            mb_ = re.match(r'^(.*\d)[a-z]$', pos, re.I)
-            if mb_ and any(k != j and k in presos and re.match(re.escape(mb_.group(1)) + r'[a-z]$', str(seus_t[k].get('n') or ''), re.I)
+            mb_ = re.match(r'^(.*\d)(?:[a-z]|\.\d+)$', pos, re.I)
+            if mb_ and any(k != j and k in presos and re.match(re.escape(mb_.group(1)) + r'(?:[a-z]|\.\d+)$', str(seus_t[k].get('n') or ''), re.I)
                            for k in range(len(seus_t))):
                 continue
             # «In A Moment (Remix)» de la carpeta = «In A Moment (Toydrum Remix)» de Discogs (Stereophonics): el mateix
@@ -4502,6 +4515,7 @@ def revisa_falten(n=150):
     la fitxa ho avisa (`marca_falten()`). Fa servir la memòria de consultes de Discogs."""
     with comu.BLOC:
         discs = llegeix('discs.json', [])
+    artistes = llegeix('artistes.json', {})
     # també els que encara no s'han revisat per si tenen temes mal escrits (camp tcor_rev, 14/11/2026)
     # (21/11/2026: TCOR_VERSIO; quan canvia la manera de corregir els temes o de triar l'edició, es tornen a mirar tots)
     # (27/12/2026: FALT_VERSIO; les fitxes amb la llista de temes de l'Access, no la de la carpeta, es tornen a mirar)
@@ -4518,6 +4532,18 @@ def revisa_falten(n=150):
             # l'edició amb els mateixos temes que la fitxa (nombre i títols), no la primera que es va trobar
             if rel and not cancons_soltes('', d.get('titol', '')):
                 rel = millor_edicio([t[1] for t in d.get('temes') or [] if len(t) > 1], rel)
+            # 28/12/2026 (Bloc Party «Silent Alarm»): la fitxa era d'un DVD amb fitxa principal pròpia, sense cap CD
+            # entre les seves edicions: el disc es torna a buscar pels temes de la carpeta (mai un vídeo)
+            if rel and es_video(rel):
+                temes_c = temes_carpeta(d) if d.get('carpeta') else []
+                nom = (artistes or {}).get(str(d.get('artista')), '')
+                r2 = DG.cerca_per_temes(temes_c, d.get('any', ''), d.get('titol', ''), nom) if len(temes_c) >= 3 else None
+                if r2 and r2.get('id') and not es_video(r2):
+                    r2 = DG.release(r2['id']) or r2
+                    log(f"  Discogs: {d.get('titol')} estava enllaçat a un vídeo; edició pels temes: {r2.get('url')}")
+                    rel = r2
+                else:
+                    rel = None          # sense edició bona, no s'avisa de res
         except Exception as e:
             log(f'  Temes que falten: error {e!r}')
             break
