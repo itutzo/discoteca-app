@@ -56,7 +56,7 @@ carpeta('Disc U (1999) [FLAC]', ['%02d - %s.flac' % (i + 1, t) for i, t in enume
 carpeta('Grup D - 2005 - Disc D', ['Grup D - Disc D - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:5])])
 carpeta('Grup D - Disc D', ['Grup D - Disc D - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10)])
 # 3) la nova no porta un tema de la vella (1 de 7): l'arxiu passa a la nova i la vella a la paperera
-carpeta('Grup E - 2001 - Disc E', ['Grup E - Disc E - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:6] + ['Bonus Rarity'])])
+carpeta('Grup E - 2001 - Disc E', ['Grup E - Disc E - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:6])] + ['Grup E - Disc E - 11 - Bonus Rarity.mp3'])
 carpeta('Disc E (2001)', ['%02d %s.mp3' % (i + 1, t) for i, t in enumerate(T10)])
 # 4) un altre disc del grup amb tots els temes (un recopilatori) però sense els que falten: no es toca
 carpeta('Grup F - 2002 - Disc F', ['Grup F - Disc F - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:4])])
@@ -65,10 +65,11 @@ carpeta('Grup F - 2010 - Best Of', ['Grup F - Best Of - %02d - %s.mp3' % (i + 1,
 # 6) «Le Roi» a la vella i «Roi» a la nova, arxius sense número; 7) CD amb pistes de silenci i un tema només a la vella
 carpeta('Breeders, The - 1993 - Last Splash', ['The Breeders - Last Splash - %02d - %s.mp3' % (i + 1, t) for i, t in
                                                 enumerate(['New Year', 'Cannonball', 'Invisible Man', 'No Aloha', 'Le Roi', 'Do You Love Me Now'])])
-carpeta('Last Splash', ['%s.mp3' % t for t in ['New Year', 'Cannonball', 'Invisible Man', 'No Aloha', 'Roi', 'Do You Love Me Now', 'Roi (Reprise)']])
+carpeta('Last Splash', ['%s.mp3' % t for t in ['New Year', 'Cannonball', 'Invisible Man', 'No Aloha', 'Roi', 'Do You Love Me Now-', 'Roi (Reprise)']])
 carpeta('Cracker - 1993 - Kerosene Hat', ['Cracker - Kerosene Hat - %02d - %s.mp3' % (i + 1, t) for i, t in
-                                          enumerate(['Low', 'Movie Star', 'Get Off This', 'Kerosene Hat', 'Sweet Potato', 'Take Me Back To You'])])
-carpeta('Kerosene Hat (1993)', ['%02d - %s.mp3' % (i + 1, t) for i, t in enumerate(['Low', 'Movie Star', 'Get Off This', 'Kerosene Hat', 'Sweet Potato'] + ['[silence]'] * 8 + ['[Euro-Trash Girl]'])])
+                                          enumerate(['Low', 'Movie Star', 'Get Off This', 'Kerosene Hat', 'Sweet Potato'])] + ['Cracker - Kerosene Hat - 88 - Take Me Back To You.mp3'])
+carpeta('Kerosene Hat (1993)', ['%02d - %s.mp3' % (i + 1, t) for i, t in enumerate(['Low', 'Movie Star', 'Get Off This', 'Kerosene Hat', 'Sweet Potato'] + ['[silence]'] * 8 + ['[Euro-Trash Girl]'])]
+        + ['88 - [I Ride My Bike].mp3'])
 # 9) Arctic Monkeys: un arxiu vell sense títol («10 - -.mp3») no passa a la nova
 carpeta('Arctic Monkeys - 2006 - Whatever', ['Arctic Monkeys - Whatever - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:9])] + ['10 - -.mp3'])
 carpeta('Arctic Monkeys - 2005 - Whatever', ['%02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10 + ['Kilo Song'])])
@@ -123,10 +124,11 @@ comprova(os.path.isdir(os.path.join(pap, 'Grup E - 2001 - Disc E')) and ids['e1'
          and any('Bonus Rarity' in x for x in os.listdir(os.path.join(nas, 'Disc E (2001)'))),
          'Disc E: el tema que només era a la vella passa a la nova; la vella, a la paperera')
 comprova(os.path.isdir(os.path.join(pap, 'Breeders, The - 1993 - Last Splash')) and ids['ls']['carpeta'] == 'Last Splash'
-         and len(os.listdir(os.path.join(nas, 'Last Splash'))) == 7, 'Last Splash: «Le Roi» = «Roi»; la vella a la paperera, cap tema repetit')
+         and len(os.listdir(os.path.join(nas, 'Last Splash'))) == 7, 'Last Splash: «Le Roi» = «Roi», «Do You Love Me Now-» = «Do You Love Me Now»; la vella a la paperera, cap tema repetit')
 comprova(ids['kh']['carpeta'] == 'Kerosene Hat (1993)' and 'nask' not in ids and ids['kh'].get('classificacio') == '8'
-         and any('Take Me Back' in x for x in os.listdir(os.path.join(nas, 'Kerosene Hat (1993)'))),
-         'Kerosene Hat: els silencis no compten; «Take Me Back To You» passa a la nova i queda una sola fitxa')
+         and not any('Take Me Back' in x for x in os.listdir(os.path.join(nas, 'Kerosene Hat (1993)')))
+         and any('Take Me Back' in x and 'pista' in x for x in informe),
+         'Kerosene Hat: els silencis no compten; «Take Me Back To You» (88) no passa a la nova, que ja té la 88; una sola fitxa')
 comprova(ids['am']['carpeta'] == 'Arctic Monkeys - 2005 - Whatever' and len(os.listdir(os.path.join(nas, 'Arctic Monkeys - 2005 - Whatever'))) == 11,
          'Arctic Monkeys: l\'arxiu vell sense títol no passa a la nova (no queden dos «10»)')
 comprova(os.path.isdir(os.path.join(nas, 'Grup H - 2004 - Disc H')) and any('Rare One' in x for x in informe),

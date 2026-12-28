@@ -1535,7 +1535,7 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
                 # un arxiu sense títol («10 - -.mp3») no compta i no es mou (Arctic Monkeys, 29/12/2026)
                 tits = [(temes_de_noms([x])[0][1] or '', x) for x in arx]
                 tits = [(t, x) for t, x in tits if re.sub(r'[\W_]', '', t)
-                        and not re.search(r'[-–—_]\s*$', os.path.splitext(x[1])[0])]
+                        and not re.search(r'(?:^|\s)[-–—_]+\s*$', os.path.splitext(x[1])[0])]
                 nets = comu.temes_nets([t for t, _ in tits])[0]
                 if len(nets) == len(tits):
                     parells = [(n, x) for n, (_, x) in zip(nets, tits) if not tema_de_farciment(n)]
@@ -1567,6 +1567,12 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
         for k in e:
             per_ed.setdefault(k, []).append(c)
     parelles = []
+    dits = set()        # cada parella de carpetes surt un sol cop a l'informe (Chesterfield Kings, en els dos sentits)
+
+    def avisa(cb, c, text):
+        if frozenset((cb, c)) not in dits:
+            dits.add(frozenset((cb, c)))
+            informe.append(text)
     for b in velles:
         cb = b['carpeta']
         falten = b.get('falten') or []
@@ -1614,7 +1620,7 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
                 # «Kerosene Hat»: «Take Me Back To You» només a la vella)
                 if len(sols) > max(1, len(tb) // 5) or arxius_t.get(cb) is None:
                     if len(sols) * 2 < len(tb):     # un altre disc del grup amb el mateix nom no fa soroll a l'informe
-                        informe.append(f'Disc incomplet sense substituir: «{cb}» -> «{c}» (la vella té ' +
+                        avisa(cb, c, f'Disc incomplet sense substituir: «{cb}» -> «{c}» (la vella té ' +
                                        ', '.join(f'«{tb[i]}»' for i in sols[:5]) + ', que no és a la nova)')
                     continue
             parelles.append((b, c, [arxius_t[cb][i] for i in sols]))
@@ -1637,6 +1643,22 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
         if c not in mtimes or cb not in mtimes:
             continue
         ruta_b, ruta_c = os.path.join(arrel, cb), os.path.join(arrel, c)
+        # un tema de la vella amb un número de pista que la nova ja té no hi passa (quedarien dos «88»: Cracker
+        # «Kerosene Hat», «Take Me Back To You» / «[I Ride My Bike]», la mateixa pista amagada amb un altre nom):
+        # es queda a la paperera amb la vella i va a l'informe
+        try:
+            nums_c = {(t[3], int(t[0])) for t in temes_de_noms(arxius_de(ruta_c)) if str(t[0]).isdigit()}
+        except OSError:
+            nums_c = set()
+        queden = []
+        for sx in list(sols):
+            t = temes_de_noms([sx])[0]
+            if str(t[0]).isdigit() and (t[3], int(t[0])) in nums_c:
+                sols.remove(sx)
+                queden.append(sx[1])
+        if queden:
+            informe.append(f'Disc incomplet substituït: «{cb}» -> «{c}»; no s\'hi ha passat ' +
+                           ', '.join(f'«{f}»' for f in queden) + ' (la nova ja té aquell número de pista; és a la paperera)')
         if any(os.path.exists(os.path.join(ruta_c, f)) for _, f in sols):
             informe.append(f'Disc incomplet sense substituir: «{cb}» -> «{c}» (hi ha arxius amb el mateix nom)')
             continue
@@ -1689,6 +1711,7 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
                   'ver_rev', 'ver_m', 'tcor_rev'):
             b.pop(k, None)
         b['reintenta'] = True
+        b['completa_ara'] = True        # el botó «Busca discos nous al NAS» i el vigilant la completen de seguida
         if c in ignorades:
             ig['carpetes'] = [y for y in ig.get('carpetes', []) if y != c]
             ignorades.discard(c)
@@ -3633,6 +3656,10 @@ def tanda(mode, n, id_=None):
         pend.sort(key=lambda d: d.get('proc') or '')
         if mode == 'pendents':
             cua = pend
+        elif mode == 'nous':
+            # «Busca discos nous al NAS» i el vigilant: només els discos que s'acaben de llegir (fitxes noves que no
+            # s'han completat mai) i els que s'acaben de substituir; la resta de pendents, a la tasca diària
+            cua = [d for d in discs if d.get('completa_ara') or (d.get('estat') == 'pendent' and not d.get('proc'))]
         else:
             # 1r pendents, 2n tota la resta de la biblioteca que encara no s'ha repassat mai,
             # 3r els que es van repassar fa més de 90 dies i encara els falta alguna dada
@@ -3658,6 +3685,7 @@ def tanda(mode, n, id_=None):
         abans = json.loads(json.dumps(d))
         try:
             d.pop('reintenta', None)
+            d.pop('completa_ara', None)
             canvis, am, dg, mb = completa(d, artistes, estils_meus)
             ff = d.get('font_fallada') or []
             pausa = d.pop('_mb_pausa', False)
@@ -6041,9 +6069,9 @@ def main():
                 log(f"Artistes que són un any: error {e!r}")
         # el botó «Busca discos nous al NAS» (mode «nas») també completa els discos nous que acaba de llegir (29/12/2026,
         # Ignasi: «si li he demanat jo que mirés el NAS amb el botó»): abans només els llegia i quedaven pendents fins
-        # a la tasca de les 14:30
+        # a la tasca de les 14:30. Només els nous (uns minuts), no tota la cua de pendents (mitja hora)
         if a.mode in ('nit', 'tot', 'pendents', 'disc', 'nous', 'nas'):
-            fets = tanda({'nit': 'tot', 'nous': 'pendents', 'nas': 'pendents'}.get(a.mode, a.mode), a.n, a.id)
+            fets = tanda({'nit': 'tot', 'nas': 'nous'}.get(a.mode, a.mode), a.n, a.id)
             if a.mode == 'disc' and a.id:
                 try:
                     revisa_anys(1, a.id)    # «Completa aquest disc» també corregeix l'any de l'original (27/12/2026)
