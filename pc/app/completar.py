@@ -328,6 +328,11 @@ def formata_arxius(d, arrel):
         ka, nb = N(c_[0]), majuscules(nom_carpeta(c_[1]))
         if not ka or not nb:
             continue
+        # una correcció desfeta més tard («Smith» -> «Smitth» el 20/11 i «Smitth» -> «Smith» el 27/11): es queda la
+        # de més tard; la d'abans, que portava al nom que ara es corregeix, ja no val (28/12/2026)
+        for dic in (bons, bons_cd):
+            for k_ in [k_ for k_, v_ in dic.items() if N(v_) == ka]:
+                dic.pop(k_)
         if len(c_) > 2 and re.match(r'^CD\d+$', str(c_[2])):
             bons_cd[(int(str(c_[2])[2:]), ka)] = nb
             vells.append((ka, int(str(c_[2])[2:])))
@@ -992,7 +997,11 @@ def treu_copies_arxius(discs, arrel, mtimes):
     moguts = canvi = 0
     for d in discs:
         c = d.get('carpeta')
-        if c not in mtimes or d.get('dup_m') == mtimes[c] or not CARPETA.match(c):
+        if c not in mtimes or not CARPETA.match(c):
+            continue
+        # també si la carpeta encara té còpies de conflicte del Synology, encara que no hagi canviat (28/12/2026)
+        if d.get('dup_m') == mtimes[c] and not any(CONFLICTE.search(f) for _, _, fs in os.walk(os.path.join(arrel, c))
+                                                   for f in fs):
             continue
         n = 0
         for f, bo in copies_arxius(d, arrel):
