@@ -1643,30 +1643,38 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
         if c not in mtimes or cb not in mtimes:
             continue
         ruta_b, ruta_c = os.path.join(arrel, cb), os.path.join(arrel, c)
-        # un tema de la vella amb un número de pista que la nova ja té no hi passa (quedarien dos «88»: Cracker
-        # «Kerosene Hat», «Take Me Back To You» / «[I Ride My Bike]», la mateixa pista amagada amb un altre nom):
-        # es queda a la paperera amb la vella i va a l'informe
+        # un tema de la vella amb un número de pista que la nova ja té (Kerosene Hat: dos «88»; Bleu «Redhead»:
+        # «14 - Ursula Major, Ursula Minor» i a la nova la 14 és una altra cançó) hi passa amb el número següent a
+        # l'últim: no es perd res i no queden dos números iguals. En un disc doble no se sap a quin disc va: informe
         try:
-            nums_c = {(t[3], int(t[0])) for t in temes_de_noms(arxius_de(ruta_c)) if str(t[0]).isdigit()}
+            tn = temes_de_noms(arxius_de(ruta_c))
         except OSError:
-            nums_c = set()
-        queden = []
-        for sx in list(sols):
+            tn = []
+        nums_c = {int(t[0]) for t in tn if str(t[0]).isdigit()}
+        noms_nous, mal = {}, False
+        for sx in sols:
             t = temes_de_noms([sx])[0]
-            if str(t[0]).isdigit() and (t[3], int(t[0])) in nums_c:
-                sols.remove(sx)
-                queden.append(sx[1])
-        if queden:
-            informe.append(f'Disc incomplet substituït: «{cb}» -> «{c}»; no s\'hi ha passat ' +
-                           ', '.join(f'«{f}»' for f in queden) + ' (la nova ja té aquell número de pista; és a la paperera)')
-        if any(os.path.exists(os.path.join(ruta_c, f)) for _, f in sols):
+            if str(t[0]).isdigit() and int(t[0]) in nums_c:
+                if any(t2[3] for t2 in tn) or not re.sub(r'[\W_]', '', t[1] or ''):
+                    mal = True
+                    break
+                num = max(nums_c) + 1
+                nums_c.add(num)
+                noms_nous[sx] = f'{num:02d} - {t[1]}{os.path.splitext(sx[1])[1]}'
+        if mal:
+            informe.append(f'Disc incomplet sense substituir: «{cb}» -> «{c}» (un tema que només és a la vella té un '
+                           'número de pista que la nova ja fa servir, i és un disc doble)')
+            continue
+        if any(os.path.exists(os.path.join(ruta_c, noms_nous.get(sx, sx[1]))) for sx in sols):
             informe.append(f'Disc incomplet sense substituir: «{cb}» -> «{c}» (hi ha arxius amb el mateix nom)')
             continue
         try:
-            for sub, f in sols:
-                os.rename(os.path.join(ruta_b, sub, f), os.path.join(ruta_c, f))
+            for sx in sols:
+                sub, f = sx
+                fn = noms_nous.get(sx, f)
+                os.rename(os.path.join(ruta_b, sub, f), os.path.join(ruta_c, fn))
                 with open(os.path.join(comu.DADES, f'duplicats_moguts_{AVUI}.txt'), 'a', encoding='utf-8') as r:
-                    r.write(f'{datetime.datetime.now():%H:%M:%S}\ttema que només era a la vella\t{cb}\\{f}\t-> {c}\n')
+                    r.write(f'{datetime.datetime.now():%H:%M:%S}\ttema que només era a la vella\t{cb}\\{f}\t-> {c}\\{fn}\n')
         except OSError as e:
             log(f'  NAS: ara no puc passar els temes de «{cb}» a «{c}» ({e}); s\'hi tornarà a provar')
             continue

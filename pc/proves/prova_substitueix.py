@@ -126,9 +126,8 @@ comprova(os.path.isdir(os.path.join(pap, 'Grup E - 2001 - Disc E')) and ids['e1'
 comprova(os.path.isdir(os.path.join(pap, 'Breeders, The - 1993 - Last Splash')) and ids['ls']['carpeta'] == 'Last Splash'
          and len(os.listdir(os.path.join(nas, 'Last Splash'))) == 7, 'Last Splash: «Le Roi» = «Roi», «Do You Love Me Now-» = «Do You Love Me Now»; la vella a la paperera, cap tema repetit')
 comprova(ids['kh']['carpeta'] == 'Kerosene Hat (1993)' and 'nask' not in ids and ids['kh'].get('classificacio') == '8'
-         and not any('Take Me Back' in x for x in os.listdir(os.path.join(nas, 'Kerosene Hat (1993)')))
-         and any('Take Me Back' in x and 'pista' in x for x in informe),
-         'Kerosene Hat: els silencis no compten; «Take Me Back To You» (88) no passa a la nova, que ja té la 88; una sola fitxa')
+         and '89 - Take Me Back To You.mp3' in os.listdir(os.path.join(nas, 'Kerosene Hat (1993)')),
+         'Kerosene Hat: els silencis no compten; «Take Me Back To You» (88) passa a la nova amb el número 89 (la 88 ja hi era); una sola fitxa')
 comprova(ids['am']['carpeta'] == 'Arctic Monkeys - 2005 - Whatever' and len(os.listdir(os.path.join(nas, 'Arctic Monkeys - 2005 - Whatever'))) == 11,
          'Arctic Monkeys: l\'arxiu vell sense títol no passa a la nova (no queden dos «10»)')
 comprova(os.path.isdir(os.path.join(nas, 'Grup H - 2004 - Disc H')) and any('Rare One' in x for x in informe),
