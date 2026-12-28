@@ -1346,3 +1346,14 @@ def clau_estil(s, E=None):
 
 
 _ESTILS_BUIT = Estils({})
+
+
+# Còpies de conflicte del Synology Drive (04-05/11/2026, canvis de nom amb el NAS desconnectat): el client afegeix al
+# nom «_DESKTOP-6JDAFRO_nov.-05-125427-2026_CaseConflict» (o «_Conflict»). Si és l'única còpia del tema, l'arxiu
+# és bo i només li sobra aquest tros (28/12/2026: 443 arxius; Stereophonics «We Share The Same Sun»).
+_CONFLICTE_COLA = re.compile(r'_[A-Za-z0-9][\w.-]*?_[^_]*?_(?:Case)?Conflict\w*$|\s*\((?:Case)?Conflict[^)]*\)$', re.I)
+
+
+def sense_conflicte(nom):
+    """El nom d'un arxiu sense la cua de còpia de conflicte del Synology Drive."""
+    return _CONFLICTE_COLA.sub('', nom or '').rstrip(' _-')

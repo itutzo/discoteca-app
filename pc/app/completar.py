@@ -277,6 +277,7 @@ def nom_arxiu(art, tit, base, cd_carpeta=None, discs=None, tria=None):
     diu la fitxa (de Discogs o MusicBrainz) quan els arxius no ho diuen.
     Torna ((cd, número), nom), o None si no se n'entén el número de pista (llavors no es toca)."""
     cd = cd_carpeta
+    base = comu.sense_conflicte(base)     # «…We Share The Same Sun_DESKTOP-…_CaseConflict» (28/12/2026)
     m = FORMAT_CD.match(base)
     m1 = FORMAT.match(base)
     if m and N(m.group(1)) == N(art) and N(m.group(2)) == N(tit):
@@ -327,6 +328,11 @@ def formata_arxius(d, arrel):
         ka, nb = N(c_[0]), majuscules(nom_carpeta(c_[1]))
         if not ka or not nb:
             continue
+        # una correcció desfeta més tard («Smith» -> «Smitth» el 20/11 i «Smitth» -> «Smith» el 27/11): es queda la
+        # de més tard; la d'abans, que portava al nom que ara es corregeix, ja no val (28/12/2026)
+        for dic in (bons, bons_cd):
+            for k_ in [k_ for k_, v_ in dic.items() if N(v_) == ka]:
+                dic.pop(k_)
         if len(c_) > 2 and re.match(r'^CD\d+$', str(c_[2])):
             bons_cd[(int(str(c_[2])[2:]), ka)] = nb
             vells.append((ka, int(str(c_[2])[2:])))
@@ -973,12 +979,29 @@ def copies_arxius(d, arrel):
             bons = [f for f, _ in fs if f == noms[f][1] + os.path.splitext(f)[1]]
             if len(bons) != 1:
                 bons = [f for f, _ in fs if not CONFLICTE.search(f)]
+            # dos arxius amb el format, la mateixa mida i el mateix número però el títol escrit diferent, restes d'una
+            # correcció de novembre («Heart Shaped Box» / «Heart-Shaped Box», «Rock Show» / «Rrock Show»): es queda
+            # el que té el títol de la fitxa (28/12/2026)
+            fitxa = {N(t[1]) for t in d.get('temes') or [] if len(t) > 1 and N(t[1])}
+            corregit = False
+            if len(bons) > 1:
+                amb = [f for f in bons if N(noms[f][1].rsplit(' - ', 1)[-1]) in fitxa]
+                if len(amb) > 1:        # «Últimas» / «Ultimas»: el que és igual lletra per lletra que la fitxa
+                    exacte = {majuscules(t[1]) for t in d.get('temes') or [] if len(t) > 1 and t[1]}
+                    amb = [f for f in amb if noms[f][1].rsplit(' - ', 1)[-1] in exacte]
+                if len(amb) == 1:
+                    bons, corregit = amb, True
             if len(bons) != 1:
                 continue
             bo = bons[0]
             mt = dict(fs)[bo]
+            tb = N(noms[bo][1].rsplit(' - ', 1)[-1])
             for f, t in fs:
-                if f != bo and (abs(t - mt) <= 2 or CONFLICTE.search(f)):
+                if f == bo:
+                    continue
+                semblant = corregit and SequenceMatcher(
+                    None, N(noms[f][1].rsplit(' - ', 1)[-1]), tb).ratio() >= 0.85
+                if abs(t - mt) <= 2 or CONFLICTE.search(f) or semblant:
                     out.append((os.path.join(root, f), os.path.join(root, bo)))
     return out
 
@@ -991,7 +1014,11 @@ def treu_copies_arxius(discs, arrel, mtimes):
     moguts = canvi = 0
     for d in discs:
         c = d.get('carpeta')
-        if c not in mtimes or d.get('dup_m') == mtimes[c] or not CARPETA.match(c):
+        if c not in mtimes or not CARPETA.match(c):
+            continue
+        # també si la carpeta encara té còpies de conflicte del Synology, encara que no hagi canviat (28/12/2026)
+        if d.get('dup_m') == mtimes[c] and not any(CONFLICTE.search(f) for _, _, fs in os.walk(os.path.join(arrel, c))
+                                                   for f in fs):
             continue
         n = 0
         for f, bo in copies_arxius(d, arrel):
@@ -1250,6 +1277,9 @@ def arxius_sense_format(d, arrel):
             if os.path.splitext(f)[1].lower() not in EXT:
                 continue
             base = os.path.splitext(f)[0]
+            if comu.sense_conflicte(base) != base:
+                out.append(os.path.relpath(os.path.join(root, f), ruta))     # còpia de conflicte: cal treure-li la cua
+                continue
             # «Artista - Títol - [Disc N - ]NN - Cançó»: es prova cada « - » com a final d'«Artista - Títol», perquè
             # el títol del tema pot començar amb números («07 - 20 - 20 Faith», «03 - 10 Days Late»)
             bo = any(N(base[:x.start()]) == pref and FORMAT_RESTA.match(base[x.end():])
@@ -3562,6 +3592,7 @@ def temes_de_noms(arxius):
         or len(dps - {None}) > 1
     for sub, a in arxius:
         nom, ext = os.path.splitext(a)
+        nom = comu.sense_conflicte(nom)
         cd = re.search(r'(?:CD|Disc)\s*(\d+)', sub + ' ' + nom, re.I)
         ncd = cd.group(1) if cd else (str(disc_pista(nom)) if disc_pista(nom) else '')
         num, tit = num_titol(nom)
@@ -4010,13 +4041,17 @@ def normalitza_numeros_tots():
         fets = []
         for d in discs:
             abans = firma_temes(d.get('temes') or [])
-            if d.get('temes') and normalitza_numeros(d['temes']):
+            netejat = False
+            for t in d.get('temes') or []:      # cua de còpia de conflicte del Synology dins el títol (28/12/2026)
+                if len(t) > 1 and isinstance(t[1], str) and comu.sense_conflicte(t[1]) != t[1]:
+                    t[1], netejat = comu.sense_conflicte(t[1]), True
+            if d.get('temes') and (normalitza_numeros(d['temes']) or netejat):
                 fets.append(d)
                 if d.get('nas_t') == abans:
                     d['nas_t'] = firma_temes(d['temes'])    # el format nou no vol dir que hagis canviat els temes
         if fets:
             desa('discs.json', discs)
-            log(f"Números de pista: {len(fets)} discos passen de «101, 102…» a «Disc 1 01»: "
+            log(f"Números de pista i títols de conflicte: {len(fets)} discos arreglats: "
                 + ', '.join(d.get('titol', '') for d in fets[:8]) + ('…' if len(fets) > 8 else ''))
     return len(fets)
 
