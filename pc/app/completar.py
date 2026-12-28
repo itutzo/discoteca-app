@@ -979,12 +979,29 @@ def copies_arxius(d, arrel):
             bons = [f for f, _ in fs if f == noms[f][1] + os.path.splitext(f)[1]]
             if len(bons) != 1:
                 bons = [f for f, _ in fs if not CONFLICTE.search(f)]
+            # dos arxius amb el format, la mateixa mida i el mateix número però el títol escrit diferent, restes d'una
+            # correcció de novembre («Heart Shaped Box» / «Heart-Shaped Box», «Rock Show» / «Rrock Show»): es queda
+            # el que té el títol de la fitxa (28/12/2026)
+            fitxa = {N(t[1]) for t in d.get('temes') or [] if len(t) > 1 and N(t[1])}
+            corregit = False
+            if len(bons) > 1:
+                amb = [f for f in bons if N(noms[f][1].rsplit(' - ', 1)[-1]) in fitxa]
+                if len(amb) > 1:        # «Últimas» / «Ultimas»: el que és igual lletra per lletra que la fitxa
+                    exacte = {majuscules(t[1]) for t in d.get('temes') or [] if len(t) > 1 and t[1]}
+                    amb = [f for f in amb if noms[f][1].rsplit(' - ', 1)[-1] in exacte]
+                if len(amb) == 1:
+                    bons, corregit = amb, True
             if len(bons) != 1:
                 continue
             bo = bons[0]
             mt = dict(fs)[bo]
+            tb = N(noms[bo][1].rsplit(' - ', 1)[-1])
             for f, t in fs:
-                if f != bo and (abs(t - mt) <= 2 or CONFLICTE.search(f)):
+                if f == bo:
+                    continue
+                semblant = corregit and SequenceMatcher(
+                    None, N(noms[f][1].rsplit(' - ', 1)[-1]), tb).ratio() >= 0.85
+                if abs(t - mt) <= 2 or CONFLICTE.search(f) or semblant:
                     out.append((os.path.join(root, f), os.path.join(root, bo)))
     return out
 
