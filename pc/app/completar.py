@@ -277,6 +277,7 @@ def nom_arxiu(art, tit, base, cd_carpeta=None, discs=None, tria=None):
     diu la fitxa (de Discogs o MusicBrainz) quan els arxius no ho diuen.
     Torna ((cd, número), nom), o None si no se n'entén el número de pista (llavors no es toca)."""
     cd = cd_carpeta
+    base = comu.sense_conflicte(base)     # «…We Share The Same Sun_DESKTOP-…_CaseConflict» (28/12/2026)
     m = FORMAT_CD.match(base)
     m1 = FORMAT.match(base)
     if m and N(m.group(1)) == N(art) and N(m.group(2)) == N(tit):
@@ -1250,6 +1251,9 @@ def arxius_sense_format(d, arrel):
             if os.path.splitext(f)[1].lower() not in EXT:
                 continue
             base = os.path.splitext(f)[0]
+            if comu.sense_conflicte(base) != base:
+                out.append(os.path.relpath(os.path.join(root, f), ruta))     # còpia de conflicte: cal treure-li la cua
+                continue
             # «Artista - Títol - [Disc N - ]NN - Cançó»: es prova cada « - » com a final d'«Artista - Títol», perquè
             # el títol del tema pot començar amb números («07 - 20 - 20 Faith», «03 - 10 Days Late»)
             bo = any(N(base[:x.start()]) == pref and FORMAT_RESTA.match(base[x.end():])
@@ -3562,6 +3566,7 @@ def temes_de_noms(arxius):
         or len(dps - {None}) > 1
     for sub, a in arxius:
         nom, ext = os.path.splitext(a)
+        nom = comu.sense_conflicte(nom)
         cd = re.search(r'(?:CD|Disc)\s*(\d+)', sub + ' ' + nom, re.I)
         ncd = cd.group(1) if cd else (str(disc_pista(nom)) if disc_pista(nom) else '')
         num, tit = num_titol(nom)
