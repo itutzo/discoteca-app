@@ -641,6 +641,7 @@ class Discogs:
         if not rel:
             return None
         out = {'id': rel['id'], 'url': rel.get('uri'), 'any': str(rel.get('year') or ''), 'generes': rel.get('genres', []),
+               'notes': rel.get('notes') or '',
                'estils': rel.get('styles', []), 'pais': rel.get('country', ''),
                'segell': ', '.join(dict.fromkeys(re.sub(r'\s*\(\d+\)$', '', l['name']) for l in rel.get('labels', []))),
                'catno': ', '.join(dict.fromkeys(l.get('catno', '') for l in rel.get('labels', []) if l.get('catno') and l.get('catno') != 'none')),
@@ -756,6 +757,27 @@ def _mb(path, **q):
 def _mb_ara(path, **q):
     q['fmt'] = 'json'
     return get(MB + path + '?' + urllib.parse.urlencode(q), headers=MB_UA, json_=True)
+
+
+def mb_any_edicio(barcode='', catno='', segell='', titol=''):
+    """L'any d'una edició que Discogs no data (28/12/2026, «The Psychedelic Sounds Of…» de Collectables): l'edició de
+    MusicBrainz amb el mateix codi de barres o, si no, amb el mateix núm. de catàleg i segell, i un títol que s'hi
+    assembla. Torna l'any més antic de les que encaixen, o '' si no n'hi ha cap (mai s'endevina)."""
+    qs = []
+    bc = re.sub(r'\D', '', barcode or '')
+    if len(bc) >= 8:
+        qs.append('barcode:' + bc)
+    if catno and segell:
+        qs.append(f'catno:{_lucene(catno.split(",")[0].strip())} AND label:{_lucene(segell.split(",")[0].strip())}')
+    tn = N(titol)
+    for q in qs:
+        r = _mb('/release', query=q, limit=10) or {}
+        anys = sorted(str(x.get('date') or '')[:4] for x in r.get('releases') or []
+                      if re.match(r'(19|20)\d{2}', str(x.get('date') or ''))
+                      and (not tn or tn in N(x.get('title')) or N(x.get('title')) in tn))
+        if anys:
+            return anys[0]
+    return ''
 
 
 def _lucene(t):
