@@ -5589,10 +5589,15 @@ def main():
             reanomena_pendents()
         except Exception as e:
             log(f'NAS: error reanomenant carpetes {e!r}')
-        try:
-            formata_tots()
-        except Exception as e:
-            log(f'NAS: error posant el format als arxius {e!r}')
+        # «Completa aquest disc» (28/12/2026, Ignasi: «per què triga tant a començar?»): el guardià del NAS repassa
+        # les 3.500 carpetes (1-2 minuts) i es feia dues vegades, abans i després del disc. Ara, en aquest mode, només
+        # es fa després del disc, que és quan pot haver canviat l'any, l'artista o el títol: el disc comença de seguida
+        # i el guardià continua passant a cada execució
+        if a.mode != 'disc':
+            try:
+                formata_tots()
+            except Exception as e:
+                log(f'NAS: error posant el format als arxius {e!r}')
         if a.mode == 'nit':
             try:
                 revisa_falten(int(CFG.get('falten_per_nit', 150) or 150))
