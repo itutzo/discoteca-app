@@ -1397,6 +1397,157 @@ def marca_rellegeix(b):
         b['rellegeix'] = True
 
 
+def substitueix_incomplets(discs, arrel, mtimes, informe):
+    """Norma de l'Ignasi (28/12/2026): «descarregaré de nou els discos que falten per completar; quan els passi a la
+    carpeta de música hi haurà discos duplicats: en completar els nous, els antics s'han d'esborrar». Família de
+    casos, per a tots els discos. La carpeta vella és la d'una fitxa ja trobada (Discogs o MusicBrainz) amb temes que
+    hi falten. Una carpeta nova (sense fitxa, ignorada o amb una fitxa que no té nota ni notes teves) la substitueix si:
+    - té TOTS els temes de la vella (aparellats un a un, 3 o més) i més temes que la vella;
+    - és el mateix disc: porta almenys la meitat dels temes que faltaven (`falten`), o la seva fitxa és la mateixa
+      edició de Discogs o MusicBrainz;
+    - hi ha lligam pel nom: el mateix artista i títol a les fitxes, el títol del disc o el grup al nom de la carpeta, o
+      la seva fitxa és del mateix grup.
+    Llavors la carpeta vella va a «.Paperera duplicats <data>» (mai s'esborra directament ni s'obre cap arxiu) i es
+    queda una sola fitxa, la vella (amb la teva nota, notes, estrelles, CD i vinil), que passa a apuntar a la carpeta
+    nova: els temes, el bitrate, el suport digital, l'edició i les cançons que falten es tornen a calcular amb els arxius
+    nous. Si la vella té algun tema que la nova no té, o hi ha més d'una carpeta candidata, no es toca res i va a
+    l'informe. Només amb el NAS connectat (formata_tots). Torna quants canvis ha fet."""
+    ig = llegeix('ignorats.json', {'artistes': [], 'discos': []})
+    ignorades = set(ig.get('carpetes', []))
+    artistes = llegeix('artistes.json', {})
+    per_carpeta = {}
+    for d in discs:
+        if d.get('carpeta') in mtimes:
+            per_carpeta.setdefault(d['carpeta'], d)
+    velles = [d for d in discs if d.get('carpeta') in mtimes and identificat(d) and d.get('titol')
+              and N(d['carpeta']) not in VARIOS and not str(d['carpeta']).startswith('.')]
+    if not velles:
+        return 0
+    temes = {}
+
+    def temes_de(c):
+        if c not in temes:
+            try:
+                temes[c] = comu.temes_nets([t[1] for t in temes_de_noms(arxius_de(os.path.join(arrel, c)))])[0]
+            except OSError:
+                temes[c] = []
+        return temes[c]
+
+    def edicio(d):
+        f = d.get('fonts') or {}
+        return {(k, str(f[k])) for k in ('Discogs', 'MusicBrainz') if f.get(k)} | \
+            ({('master', str(d['discogs_master']))} if d.get('discogs_master') else set())
+    # carpetes que poden ser la descàrrega nova: totes menys les de fitxes amb nota o notes teves
+    noves = [c for c in mtimes if not c.startswith('.') and N(c) not in VARIOS
+             and not ((per_carpeta.get(c) or {}).get('classificacio') or (per_carpeta.get(c) or {}).get('notes'))]
+    noms_c = {c: (NT(c), N(c)) for c in noves}
+    ed_c = {c: edicio(per_carpeta[c]) for c in noves if c in per_carpeta}
+    per_ed = {}
+    for c, e in ed_c.items():
+        for k in e:
+            per_ed.setdefault(k, []).append(c)
+    parelles = []
+    for b in velles:
+        cb = b['carpeta']
+        falten = b.get('falten') or []
+        art_b = artistes.get(str(b.get('artista')), '')
+        nt_b, na_b = NT(b['titol']), N(comu.nom_net(art_b, artista=True)[0]) if art_b else ''
+        ed_b = edicio(b)
+        tb = None
+        # sense cançons que falten, només una fitxa nova de la mateixa edició
+        cands = noves if falten else sorted({c for k in ed_b for c in per_ed.get(k, [])})
+        for c in cands:
+            if c == cb:
+                continue
+            x = per_carpeta.get(c)
+            if x is b:
+                continue
+            mateix_grup = x is not None and str(x.get('artista')) == str(b.get('artista'))
+            mateix_titol = mateix_grup and NT(x.get('titol')) == nt_b
+            lligam = mateix_titol or mateix_grup or (len(nt_b) >= 3 and nt_b in noms_c[c][0]) \
+                or (len(na_b) >= 3 and na_b in noms_c[c][1])
+            if not lligam:
+                continue
+            if tb is None:
+                tb = temes_de(cb)
+            if len(tb) < 3:
+                break
+            tx = temes_de(c)
+            if len(tx) <= len(tb):
+                continue
+            if len(comu.aparella_temes(tb, tx)) < len(tb):
+                continue            # la vella té temes que la nova no té (o és un altre disc)
+            mateixa_ed = bool(ed_b & ed_c.get(c, set()))
+            porta_falten = falten and sum(1 for f in falten if any(comu.tema_igual(t, f) for t in tx)) * 2 >= len(falten)
+            if not (porta_falten or mateixa_ed or (mateix_titol and falten)):
+                continue
+            parelles.append((b, c))
+    if not parelles:
+        return 0
+    per_vella, per_nova = {}, {}
+    for b, c in parelles:
+        per_vella.setdefault(id(b), []).append(c)
+        per_nova.setdefault(c, []).append(b)
+    paperera = os.path.join(arrel, f'.Paperera duplicats {AVUI}')
+    canvi = 0
+    fora = set()
+    for b, c in parelles:
+        cb = b['carpeta']
+        if len(per_vella[id(b)]) > 1 or len(per_nova[c]) > 1:
+            informe.append(f'Disc incomplet sense substituir: «{cb}» (hi ha més d\'una carpeta nova candidata: ' +
+                           ', '.join(f'«{y}»' for y in per_vella[id(b)]) + ')' if len(per_vella[id(b)]) > 1 else
+                           f'Disc incomplet sense substituir: «{c}» s\'assembla a més d\'un disc vell')
+            continue
+        if c not in mtimes or cb not in mtimes:
+            continue
+        desti = os.path.join(paperera, cb)
+        try:
+            os.makedirs(paperera, exist_ok=True)
+            if os.path.exists(desti):
+                desti = f'{desti} ({int(time.time())})'
+            os.rename(os.path.join(arrel, cb), desti)
+        except OSError as e:
+            log(f'  NAS: ara no puc moure la carpeta incompleta «{cb}» ({e}); s\'hi tornarà a provar')
+            continue
+        n_b, n_c = len(temes_de(cb)), len(temes_de(c))
+        try:
+            with open(os.path.join(comu.DADES, f'duplicats_moguts_{AVUI}.txt'), 'a', encoding='utf-8') as r:
+                r.write(f'{datetime.datetime.now():%H:%M:%S}\tdisc incomplet substituït\t{cb}\t-> {os.path.relpath(desti, arrel)}'
+                        f'\t(es queda «{c}»: {n_c} temes, la vella en tenia {n_b})\n')
+        except OSError:
+            pass
+        mtimes.pop(cb, None)
+        x = per_carpeta.get(c)
+        if x is not None and x is not b:
+            passa_estrelles(x, b)
+            for k in ('classificacio', 'notes'):
+                if x.get(k) and not b.get(k):
+                    b[k] = x[k]
+            for s in suports(x):
+                afegeix_suport(b, s)
+            fora.add(id(x))
+        b['carpeta'] = c
+        marca_rellegeix(b)
+        auto = b.get('auto') or []
+        if 'bitrate' in auto:
+            b.pop('bitrate', None)
+            b.pop('br', None)
+        for k in ('fmt_m', 'nas_m', 'nas_t', 'falten', 'falt_rev', 'extres_ed', 'dup_m', 'dfm_m', 'sup_m',
+                  'ver_rev', 'ver_m', 'tcor_rev'):
+            b.pop(k, None)
+        b['reintenta'] = True
+        if c in ignorades:
+            ig['carpetes'] = [y for y in ig.get('carpetes', []) if y != c]
+            ignorades.discard(c)
+            desa('ignorats.json', ig)
+        canvi += 1
+        log(f'  NAS: «{c}» ({n_c} temes) és el disc complet de «{cb}» ({n_b} temes): la vella moguda a '
+            f'«.Paperera duplicats {AVUI}» i la fitxa passa a la carpeta nova')
+    if fora:
+        discs[:] = [d for d in discs if id(d) not in fora]
+    return canvi
+
+
 def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
     """Un disc que ha arribat al NAS en dues carpetes (08/12/2026, Ignasi: la còpia des de Baixades es va tallar i
     després va passar la resta: «Mojo Monkeys - 1999 - Hang» amb les pistes 2-5, 10 i 11 i «Hang (1999)» amb la 1 i
@@ -1638,6 +1789,11 @@ def formata_tots():
             canvi += treu_carpetes_repetides(discs, arrel, mtimes, informe)
         except Exception as e:
             log(f'  NAS: error buscant carpetes repetides {e!r}')
+        # 28/12/2026: un disc incomplet descarregat de nou sencer: la carpeta vella va a la paperera i la fitxa passa a la nova
+        try:
+            canvi += substitueix_incomplets(discs, arrel, mtimes, informe)
+        except Exception as e:
+            log(f'  NAS: error substituint discos incomplets {e!r}')
         # 08/12/2026: un disc arribat en dues carpetes (còpia tallada i la resta després): els temes que falten van a la
         # carpeta bona; una còpia més petita del mateix disc, a la paperera
         try:
