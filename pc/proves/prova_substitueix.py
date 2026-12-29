@@ -81,7 +81,19 @@ carpeta('Grup H - 2004 - Disc H', ['Grup H - Disc H - %02d - %s.mp3' % (i + 1, t
 carpeta('Disc H (2004)', ['%02d %s.mp3' % (i + 1, t) for i, t in enumerate(T10)])
 carpeta('Grup G - 2003 - Disc G', ['Grup G - Disc G - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:6])])
 carpeta('Disc G (copia)', ['%02d %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:6])])
-C.desa('artistes.json', {'1': 'Grup U', '2': 'Grup D', '3': 'Grup E', '4': 'Grup F', '5': 'Grup G', '6': 'Breeders, The', '7': 'Cracker', '8': 'Grup H', '9': 'Arctic Monkeys', '10': 'Grup B'})
+# 10) Chesterfield Kings (29/12/2026): dues fitxes de la mateixa edició de Discogs; la nova és sencera (no hi falta res)
+# i la vella té 3 de 13 temes escrits diferent: la vella va sencera a la paperera
+CK = ['Alpha Song', 'Bravo Song', 'Charlie Song', 'Delta Song', 'Echo Song', 'Foxtrot Song', 'Golf Song', 'Hotel Song', 'India Song', 'Juliet Song']
+carpeta('Grup K - 1982 - Here Are', ['Grup K - Here Are - %02d - %s.mp3' % (i + 1, t) for i, t in
+                                     enumerate(CK + ['Little White Lies', "I'm Coming Home", 'Expo 2000 No Way Out'])])
+carpeta('Grup K [1982] Here Are', ['%02d - %s.mp3' % (i + 1, t) for i, t in
+                                   enumerate(CK + ['I Told Those Little White Lies', 'Im Going Home', 'Expo 2000', 'No Way Out'])])
+# 10b) el mateix, però la fitxa nova encara no s'ha comprovat sencera: no es toca
+carpeta('Grup L - 1982 - Here Are', ['Grup L - Here Are - %02d - %s.mp3' % (i + 1, t) for i, t in
+                                     enumerate(CK + ['Little White Lies', "I'm Coming Home", 'Expo 2000 No Way Out'])])
+carpeta('Grup L [1982] Here Are', ['%02d - %s.mp3' % (i + 1, t) for i, t in
+                                   enumerate(CK + ['I Told Those Little White Lies', 'Im Going Home', 'Expo 2000', 'No Way Out'])])
+C.desa('artistes.json', {'1': 'Grup U', '2': 'Grup D', '3': 'Grup E', '4': 'Grup F', '5': 'Grup G', '6': 'Breeders, The', '7': 'Cracker', '8': 'Grup H', '9': 'Arctic Monkeys', '10': 'Grup B', '11': 'Grup K', '12': 'Grup L'})
 C.desa('ignorats.json', {'artistes': [], 'discos': [], 'carpetes': ['Disc U (1999) [FLAC]', 'Last Splash']})
 discs = [
     {'id': '652', 'artista': '1', 'titol': 'Disc U', 'carpeta': 'Grup U - 1999 - Disc U', 'fonts': f, 'temes': T('Grup U - 1999 - Disc U'),
@@ -109,6 +121,14 @@ discs = [
      'temes': T('Arctic Monkeys - 2006 - Whatever'), 'falten': ['Juliet Song', 'Kilo Song']},
     {'id': 'h1', 'artista': '8', 'titol': 'Disc H', 'carpeta': 'Grup H - 2004 - Disc H', 'fonts': f, 'temes': T('Grup H - 2004 - Disc H'),
      'falten': T10[4:]},
+    {'id': 'k1', 'artista': '11', 'titol': 'Here Are', 'carpeta': 'Grup K - 1982 - Here Are', 'fonts': {'Discogs': 'https://www.discogs.com/release/486365'},
+     'temes': T('Grup K - 1982 - Here Are'), 'falten': ['I Told Those Little White Lies', 'No Way Out']},
+    {'id': 'nask2', 'artista': '11', 'titol': 'Here Are', 'carpeta': 'Grup K [1982] Here Are', 'fonts': {'Discogs': 'https://www.discogs.com/release/486365'},
+     'temes': T('Grup K [1982] Here Are'), 'falt_c': 'Grup K [1982] Here Are', 'falt_v': C.FALT_VERSIO, 'falt_rev': C.AVUI},
+    {'id': 'l1', 'artista': '12', 'titol': 'Here Are', 'carpeta': 'Grup L - 1982 - Here Are', 'fonts': {'Discogs': 'https://www.discogs.com/release/999'},
+     'temes': T('Grup L - 1982 - Here Are'), 'falten': ['I Told Those Little White Lies', 'No Way Out']},
+    {'id': 'nasl2', 'artista': '12', 'titol': 'Here Are', 'carpeta': 'Grup L [1982] Here Are', 'fonts': {'Discogs': 'https://www.discogs.com/release/999'},
+     'temes': T('Grup L [1982] Here Are')},
     {'id': 'g1', 'artista': '5', 'titol': 'Disc G', 'carpeta': 'Grup G - 2003 - Disc G', 'fonts': f, 'temes': T('Grup G - 2003 - Disc G'),
      'falten': T10[6:]},
 ]
@@ -151,8 +171,13 @@ comprova(not any('Bonus Rarity' in str(t[1]) for t in ids['e1']['temes']) and le
          and any('Bonus Rarity' in str(t[1]) for t in ids['e1'].get('temes_vella', [])),
          'Disc E: el tema que no és a la carpeta nova surt de la fitxa i es guarda a temes_vella')
 comprova(any(str(t[0]).lstrip('0') == '7' and len(t) > 6 and t[6] == 1 for t in ids['e1']['temes']), 'Disc E: l\'estrella del tema tret es queda a la pista 7')
-comprova(n == 7, f'set canvis ({n})')
+comprova(os.path.isdir(os.path.join(pap, 'Grup K - 1982 - Here Are')) and ids['k1']['carpeta'] == 'Grup K [1982] Here Are' and 'nask2' not in ids
+         and len(os.listdir(os.path.join(nas, 'Grup K [1982] Here Are'))) == 14,
+         'Chesterfield Kings: mateixa edició, la nova sencera: la vella (títols escrits diferent) a la paperera, una sola fitxa, cap barreja')
+comprova(os.path.isdir(os.path.join(nas, 'Grup L - 1982 - Here Are')) and 'nasl2' in ids,
+         'El mateix sense haver comprovat que la nova és sencera: no es toca')
+comprova(n == 8, f'vuit canvis ({n})')
 reg = open(os.path.join(tmp, f'duplicats_moguts_{C.AVUI}.txt'), encoding='utf-8').read()
-comprova(reg.count('disc incomplet substituït') == 7, 'registre a duplicats_moguts_<data>.txt')
+comprova(reg.count('disc incomplet substituït') == 8, 'registre a duplicats_moguts_<data>.txt')
 print('\n' + ('TOT OK' if not mal else f'{mal} MAL'))
 sys.exit(1 if mal else 0)
