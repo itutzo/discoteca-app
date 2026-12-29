@@ -1209,10 +1209,22 @@ def fusiona_desada(fresc, rec, base):
     Sense `base` (pàgina antiga), es comporta com abans. Torna la fitxa nova."""
     if not isinstance(base, dict):
         return conserva_interns(fresc, rec)
-    igual = lambda a, b: json.dumps(a, sort_keys=True, ensure_ascii=False) == json.dumps(b, sort_keys=True, ensure_ascii=False)
+    def forma(k, v):
+        # la pàgina torna a escriure els camps amb la seva forma (temes de 6 o 7 columnes, l'any com a text, el
+        # suport en ordre fix): es comparen amb la mateixa forma, perquè no semblin canvis de l'usuari (29/12/2026)
+        if k == 'temes' and isinstance(v, list):
+            return [[str(x[i]) if i < 4 else int(bool(x[i])) for i in range(7)]
+                    for x in ([(list(t) + ['', '', '', '', 0, 0, 0])[:4] + [(list(t) + [0] * 7)[i] if len(t) > i else 0 for i in (4, 5, 6)]
+                               for t in v if isinstance(t, (list, tuple))])]
+        if k == 'suport':
+            return sorted(x.strip().lower() for x in str(v or '').split(',') if x.strip())
+        if v is None or isinstance(v, (str, int, float)) and not isinstance(v, bool):
+            return str(v if v is not None else '').strip()
+        return v
+    igual = lambda a, b, k=None: json.dumps(forma(k, a), sort_keys=True, ensure_ascii=False) == json.dumps(forma(k, b), sort_keys=True, ensure_ascii=False)
     nou = dict(fresc)
     for k in (set(rec) | set(base)) & CAMPS_PAGINA:
-        if k == 'id' or igual(rec.get(k), base.get(k)):
+        if k == 'id' or igual(rec.get(k), base.get(k), k):
             continue                      # no l'ha tocat: es queda el valor fresc
         if k in rec and rec[k] is not None:
             nou[k] = rec[k]
