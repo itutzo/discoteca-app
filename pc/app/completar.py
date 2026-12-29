@@ -2016,6 +2016,7 @@ def falten_en_altra_carpeta(discs, mtimes):
         if not d.get('falten'):
             if d.get('falten_altra') and d.get('falt_c') != d.get('carpeta'):
                 d.pop('falten_altra', None)
+                canvi += 1
             continue
         nt = NT(d.get('titol') or '')
         for x in per_art.get(str(d.get('artista')), []):
@@ -2256,15 +2257,18 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
                     continue
             parelles.append((b, c, [arxius_t[cb][i] for i in sols]))
     # l'avís de «dues carpetes del mateix disc» a la fitxa: el d'ara, o cap si ja no passa
+    n_avis = 0      # els avisos també són canvis: formata_tots() només desa si n'hi ha
     for d in discs:
         nou = avisats.get(id(d))
         if nou:
             if d.get('nova_dif') != nou:
                 d['nova_dif'] = nou
-        elif d.get('nova_dif') and (d['nova_dif'].get('c') not in mtimes or d.get('carpeta') in mtimes):
+                n_avis += 1
+        elif d.get('nova_dif'):
             d.pop('nova_dif', None)
+            n_avis += 1
     if not parelles:
-        return 0
+        return n_avis
     per_vella, per_nova = {}, {}
     for b, c, _ in parelles:
         per_vella.setdefault(id(b), []).append(c)
@@ -2337,7 +2341,7 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
             f'«.Paperera duplicats {AVUI}» i la fitxa passa a la carpeta nova')
     if fora:
         discs[:] = [d for d in discs if id(d) not in fora]
-    return canvi
+    return canvi + n_avis
 
 
 def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
@@ -2605,7 +2609,7 @@ def formata_tots():
         # 28/12/2026: un disc incomplet descarregat de nou sencer: la carpeta vella va a la paperera i la fitxa passa a la nova
         try:
             canvi += substitueix_incomplets(discs, arrel, mtimes, informe)
-            falten_en_altra_carpeta(discs, mtimes)
+            canvi += falten_en_altra_carpeta(discs, mtimes)
         except Exception as e:
             log(f'  NAS: error substituint discos incomplets {e!r}')
         # 08/12/2026: un disc arribat en dues carpetes (còpia tallada i la resta després): els temes que falten van a la

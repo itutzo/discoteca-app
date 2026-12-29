@@ -208,7 +208,8 @@ comprova(os.path.isdir(os.path.join(pap, 'Grup K - 1982 - Here Are')) and ids['k
          'Chesterfield Kings: mateixa edició, la nova sencera: la vella (títols escrits diferent) a la paperera, una sola fitxa, cap barreja')
 comprova(os.path.isdir(os.path.join(nas, 'Grup L - 1982 - Here Are')) and 'nasl2' in ids,
          'El mateix sense haver comprovat que la nova és sencera: no es toca')
-comprova(n == 8, f'vuit canvis ({n})')
+comprova(n >= 8 and sum(1 for x in open(os.path.join(tmp, f'duplicats_moguts_{C.AVUI}.txt'), encoding='utf-8') if 'disc incomplet substituït' in x) == 8,
+         f'vuit substitucions (i els avisos també compten com a canvis perquè es desin: {n})')
 reg = open(os.path.join(tmp, f'duplicats_moguts_{C.AVUI}.txt'), encoding='utf-8').read()
 comprova(reg.count('disc incomplet substituït') == 8, 'registre a duplicats_moguts_<data>.txt')
 print('\n' + ('TOT OK' if not mal else f'{mal} MAL'))
