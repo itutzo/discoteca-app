@@ -33,8 +33,19 @@ NO_MUSICA = re.compile(r'(art direction|design|photo|engineer|assistant|master|m
                        r'cover|lacquer|copyright|recorded|coordinator|technician|tour|graphic|art$|^music by)', re.I)
 
 
+_LLEST = {}
+
+
 def estat(text):
-    desa('estat.json', {'text': text, 'quan': datetime.datetime.now().isoformat(timespec='seconds')})
+    desa('estat.json', dict(_LLEST, text=text, quan=datetime.datetime.now().isoformat(timespec='seconds')))
+
+
+def disc_llest(id_):
+    """«Completa aquest disc»: avisa la pàgina que el disc ja és desat (29/12/2026), perquè el mostri de seguida,
+    sense esperar el guardià del NAS i la resta de feina general que encara es fa després."""
+    ara = datetime.datetime.now().isoformat(timespec='seconds')
+    _LLEST.update(llest=str(id_), llest_t=ara)
+    estat('Disc completat; acabant la feina general…')
 
 
 _RES = object()
@@ -5928,6 +5939,23 @@ def main():
     ap.add_argument('--id')
     a = ap.parse_args()
     t0 = time.time()
+    # una sola feina alhora (29/12/2026): la tasca diària espera que acabi la que corre (com a molt 3 hores); un
+    # botó o el vigilant no s'esperen (ja ho farà la feina en marxa); «Completa aquest disc» fa només aquell disc
+    if not comu.agafa_feina(a.mode, espera=3 * 3600 if a.mode in ('nit', 'tot') else 0):
+        altra = comu.feina_en_marxa() or 'una altra feina'
+        if a.mode == 'disc' and a.id:
+            log(f'Completa aquest disc ({a.id}): «{altra}» és en marxa; només es completa el disc')
+            estat(f'Completant el disc (la feina «{altra}» continua en marxa)…')
+            try:
+                comu.aplica_canvis_mobil()
+                tanda('disc', 1, a.id)
+                disc_llest(a.id)
+            except Exception as e:
+                log(f'Completa aquest disc: error {e!r}')
+            estat('')
+        else:
+            log(f'«{a.mode}» no s\'ha fet: la feina «{altra}» encara és en marxa i ja ho farà')
+        return
     try:
         comu.aplica_canvis_mobil()
     except Exception as e:
@@ -6016,6 +6044,13 @@ def main():
             except Exception as e:
                 log(f'NAS: error posant el format als arxius {e!r}')
         if a.mode == 'nit':
+            # 29/12/2026 (revisió d'agilitat): els discos nous primer; abans esperaven les revisions de manteniment
+            # (unes 2.000 consultes, 45-60 minuts). La tanda general de més avall fa la resta de la cua.
+            try:
+                fets_nous = tanda('nous', a.n)
+            except Exception as e:
+                fets_nous = 0
+                log(f'Discos nous: error {e!r}')
             try:
                 revisa_falten(int(CFG.get('falten_per_nit', 150) or 150))
             except Exception as e:
@@ -6105,6 +6140,8 @@ def main():
         # a la tasca de les 14:30. Només els nous (uns minuts), no tota la cua de pendents (mitja hora)
         if a.mode in ('nit', 'tot', 'pendents', 'disc', 'nous', 'nas'):
             fets = tanda({'nit': 'tot', 'nas': 'nous'}.get(a.mode, a.mode), a.n, a.id)
+            if a.mode == 'nit':
+                fets += fets_nous
             if a.mode == 'disc' and a.id:
                 try:
                     revisa_anys(1, a.id)    # «Completa aquest disc» també corregeix l'any de l'original (27/12/2026)
@@ -6114,6 +6151,7 @@ def main():
                     revisa_versions(1, a.id)    # i quina edició és la de la carpeta, amb l'any (28/12/2026)
                 except Exception as e:
                     log(f'Edicions: error {e!r}')
+                disc_llest(a.id)
             try:
                 unifica_estils()        # els estils dels discos nous, amb el mateix nom que els que ja hi ha
             except Exception as e:

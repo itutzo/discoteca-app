@@ -94,6 +94,82 @@ class _Bloc:
         return False
 
 
+# ---- Una sola feina alhora (29/12/2026, revisió de fiabilitat) ----
+# La tasca de les 14:30, els botons de la pàgina i el vigilant de carpetes noves són processos diferents de
+# completar.py. Abans res impedia que en corressin dos alhora: es trepitjaven les desades, reanomenaven el NAS a la
+# vegada i feien el doble de consultes a Discogs (429). Ara cada execució agafa un bloqueig de feina (fora de Dropbox,
+# l'allibera el sistema si el procés es tanca de cop) i n'apunta el mode, perquè la pàgina sàpiga qui treballa.
+_FEINA = {'f': None}
+
+
+def _ruta_feina():
+    import hashlib
+    clau = hashlib.md5(os.path.normcase(DADES).encode('utf-8')).hexdigest()[:8]
+    return os.path.join(CONFIG_DIR, f'feina-{clau}.lock'), os.path.join(CONFIG_DIR, f'feina-{clau}.json')
+
+
+def _prova_bloqueig(f):
+    try:
+        if os.name == 'nt':
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def agafa_feina(mode, espera=0):
+    """Agafa el bloqueig de feina (esperant com a molt `espera` segons). Torna True si l'ha agafat; es manté fins que
+    el procés acaba. Si l'arxiu no es pot fer servir, torna True (com abans: mai atura res)."""
+    try:
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        ruta, info = _ruta_feina()
+        f = open(ruta, 'a+b')
+    except OSError:
+        return True
+    fi = time.time() + espera
+    while not _prova_bloqueig(f):
+        if time.time() >= fi:
+            f.close()
+            return False
+        time.sleep(5)
+    _FEINA['f'] = f
+    try:
+        with open(info, 'w', encoding='utf-8') as g:
+            json.dump({'mode': mode, 'pid': os.getpid(), 'inici': datetime.datetime.now().isoformat(timespec='seconds')}, g)
+    except OSError:
+        pass
+    return True
+
+
+def feina_en_marxa():
+    """El mode de la feina que corre ara (tasca diària, botó o vigilant), o '' si no n'hi ha cap."""
+    if _FEINA['f']:
+        return 'aquest procés'
+    try:
+        ruta, info = _ruta_feina()
+        if not os.path.exists(ruta):
+            return ''
+        with open(ruta, 'a+b') as f:
+            if _prova_bloqueig(f):
+                if os.name == 'nt':
+                    import msvcrt
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+                return ''                      # en tancar l'arxiu (no Windows) el bloqueig es deixa sol
+        try:
+            with open(info, encoding='utf-8') as g:
+                return json.load(g).get('mode') or 'feina'
+        except (OSError, ValueError):
+            return 'feina'
+    except OSError:
+        return ''
+
+
 BLOC = _Bloc()
 
 PLANTILLA_CONFIG = """[discoteca]

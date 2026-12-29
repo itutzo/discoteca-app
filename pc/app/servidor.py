@@ -185,7 +185,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(llegeix('ignorats.json', {'artistes': [], 'discos': []}))
         if p == '/api/estat':
             st = llegeix('estat.json', {})
-            st['en_marxa'] = bool(proces['p'] and proces['p'].poll() is None)
+            st['propi'] = bool(proces['p'] and proces['p'].poll() is None)      # llançat des d'aquesta pàgina
+            st['en_marxa'] = st['propi'] or bool(comu.feina_en_marxa())        # o la tasca diària (29/12/2026)
             return self._json(st)
         if p == '/api/plex/reproductors':
             try:
@@ -321,6 +322,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({'ok': False, 'motiu': 'Ja està treballant'})
                 args = [sys.executable, os.path.join(os.path.dirname(__file__), 'completar.py')]
                 mode = q.get('mode', ['tot'])[0]
+                altra = comu.feina_en_marxa()
+                if altra and mode != 'disc':     # «Completa aquest disc» sí que es fa (només aquell disc)
+                    return self._json({'ok': False, 'motiu': f'Ja està treballant («{altra}»)'})
                 args += ['--mode', mode]
                 if q.get('n'):
                     args += ['--n', q['n'][0]]
@@ -363,8 +367,8 @@ def vigila_carpetes_noves(cada=600, quiet=600):
         time.sleep(cada)
         try:
             arrel = comu.config().get('carpeta_musica', r'C:\SynologyMusic\Mi Musica')
-            if not os.path.isdir(arrel) or (proces['p'] and proces['p'].poll() is None):
-                continue
+            if not os.path.isdir(arrel) or (proces['p'] and proces['p'].poll() is None) or comu.feina_en_marxa():
+                continue            # una altra feina en marxa: es torna a mirar d'aquí a 10 minuts (29/12/2026)
             with BLOC:
                 discs = llegeix('discs.json', [])
                 ig = llegeix('ignorats.json', {})

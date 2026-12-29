@@ -1954,14 +1954,17 @@ async function start(){
   pollEstat();
 }
 /* ---------- Completador ---------- */
-let wasRunning = false;
+let wasRunning = false, lastLlest;
 async function pollEstat(){
   try{
     const st = await api('/api/estat');
     const el = $('#estat');
     if(st.en_marxa){ el.hidden = false; el.textContent = st.text || 'Treballant…'; wasRunning = true; }
     else { el.hidden = !st.text; el.textContent = st.text ? 'Últim: ' + st.text : ''; if(wasRunning){ wasRunning = false; await load(); toast('Completat'); } }
-    document.querySelectorAll('[data-run]').forEach(b => b.disabled = !!st.en_marxa);
+    // «Completa aquest disc»: el disc es mostra quan és llest, sense esperar la feina general de després (29/12/2026)
+    if(st.llest && st.llest_t !== lastLlest){ const primer = lastLlest === undefined; lastLlest = st.llest_t; if(!primer){ await load(); toast('Disc completat'); } }
+    else if(lastLlest === undefined) lastLlest = st.llest_t || null;
+    document.querySelectorAll('[data-run]').forEach(b => b.disabled = b.dataset.run === 'disc' ? !!(st.propi ?? st.en_marxa) : !!st.en_marxa);
   }catch{}
   setTimeout(pollEstat, wasRunning ? 3000 : 15000);
 }
