@@ -1511,8 +1511,19 @@ def afegeix_temes_nous(b, ruta):
     usats = set(ap.values())
     fora = [j for j in range(len(meus)) if j not in usats and not tema_de_farciment(meus[j])]
     if fora and len(fora) <= max(1, len(meus) // 5) and len(meus) == len(b['temes']):
-        b['temes_vella'] = (b.get('temes_vella') or []) + [b['temes'][j] for j in fora]
+        trets = [b['temes'][j] for j in fora]
+        b['temes_vella'] = (b.get('temes_vella') or []) + trets
         b['temes'] = [t for j, t in enumerate(b['temes']) if j not in fora]
+        # l'estrella d'un tema tret es queda al mateix número de pista (Ignasi, 29/12/2026: «mantén l'estrella al
+        # número de pista que li correspongui»; Redhead, pista 14)
+        for tv in trets:
+            if len(tv) > 6 and tv[6]:
+                for t in b['temes'] + afegir:
+                    if str(t[0]).lstrip('0') == str(tv[0]).lstrip('0') and str(t[3] if len(t) > 3 else '') == str(tv[3] if len(tv) > 3 else ''):
+                        while len(t) < 7:
+                            t.append(0)
+                        t[6] = 1
+                        break
     elif not afegir:
         return
     b['temes'] = b['temes'] + afegir
