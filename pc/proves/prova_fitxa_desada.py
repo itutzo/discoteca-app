@@ -52,6 +52,24 @@ comprova(n['titol'] == 'Disc Bo' and 'estat' not in n, 'PC: el que l\'usuari can
 n = comu.fusiona_desada({'id': 'n3', 'dg_ok': 1, 'notes': 'x'}, {'id': 'n3', 'titol': 'T'}, None)
 comprova(n.get('dg_ok') == 1 and n.get('titol') == 'T', 'PC: una pàgina antiga (sense base) desa com abans')
 
+# 3. Passos llargs (guardià del NAS, lectura del NAS, col·lecció de Discogs): desen sobre l'arxiu d'ara (fase 2)
+import completar as C      # noqa: E402
+comu.desa('discs.json', [{'id': 'a', 'titol': 'A', 'carpeta': 'ca'}, {'id': 'b', 'titol': 'B'}, {'id': 'x', 'titol': 'X'}])
+discs = comu.llegeix('discs.json', [])
+abans = C.instantania(discs)
+discs[0]['fmt_m'] = 5; discs[0]['carpeta'] = 'ca nova'; discs[0]['titol'] = 'A del programa'      # el programa
+discs[:] = [d for d in discs if d['id'] != 'b'] + [{'id': 'c', 'titol': 'C nou'}]                # ajunta b i en crea c
+ara = comu.llegeix('discs.json', [])                                                             # mentrestant, tu
+ara[0]['classificacio'] = '8.5'; ara[0]['titol'] = 'A meu'
+ara[:] = [d for d in ara if d['id'] != 'x']
+comu.desa('discs.json', ara)
+C.desa_fusionant(discs, abans)
+fi = {d['id']: d for d in comu.llegeix('discs.json', [])}
+comprova(fi['a'].get('classificacio') == '8.5' and fi['a']['titol'] == 'A meu', 'pas llarg: la nota i el títol posats mentrestant es queden')
+comprova(fi['a'].get('fmt_m') == 5 and fi['a']['carpeta'] == 'ca nova', 'pas llarg: els canvis del programa es desen')
+comprova('b' not in fi and 'c' in fi, 'pas llarg: fitxes ajuntades fora i fitxes noves dins')
+comprova('x' not in fi, 'pas llarg: una fitxa que has esborrat mentrestant no torna')
+
 shutil.rmtree(tmp, ignore_errors=True)
 print('Tot correcte' if not mals else f'{mals} comprovacions han fallat: NO s\'ha d\'instal·lar')
 sys.exit(1 if mals else 0)

@@ -12,6 +12,7 @@
 Regles: només omple camps buits, mai no toca la classificació personal ni les notes,
 i marca tot el que afegeix com a «automàtic» perquè ho puguis revisar.
 """
+import contextlib
 import argparse, datetime, glob, json, os, re, shutil, sys, time, unicodedata
 from collections import Counter
 from difflib import SequenceMatcher
@@ -93,13 +94,66 @@ class Desador:
         self.cua = []
 
 
+def instantania(discs):
+    """Còpia de cada fitxa tal com s'ha llegit, per saber després què ha canviat el programa (`desa_fusionant`)."""
+    return {str(d.get('id')): json.loads(json.dumps(d)) for d in discs}
+
+
+def desa_fusionant(discs, abans):
+    """Desa una llista de discos treballada durant una estona (lectura del NAS, guardià del format, col·lecció de
+    Discogs) SENSE trepitjar el que s'hagi desat mentrestant (29/12/2026, fase 2 del repàs de fiabilitat). Abans
+    aquests passos llegien discs.json, treballaven minuts i el tornaven a escriure sencer: una nota posada des de la
+    pàgina o un canvi del mòbil fet en aquella estona es perdia; i el guardià tenia les dades bloquejades tot el
+    recorregut (la pàgina s'esperava 20 s). Ara, amb el bloc agafat només un moment, es torna a llegir l'arxiu i
+    s'hi posen només els camps que el programa ha canviat respecte de `abans` (`instantania()`); si un camp l'has
+    canviat tu mentrestant, mana el teu. Les fitxes noves s'afegeixen i les que el programa ha tret (ajuntades),
+    es treuen. Torna la llista desada."""
+    with comu.BLOC:
+        ara = llegeix('discs.json', [])
+        per_id = {str(x.get('id')): x for x in ara}
+        vius = set()
+        for d in discs:
+            k = str(d.get('id'))
+            vius.add(k)
+            a, f = abans.get(k), per_id.get(k)
+            if a is None:
+                if f is None:
+                    ara.append(d)           # fitxa nova
+                    per_id[k] = d
+                continue
+            if f is None:
+                continue                    # l'has esborrada mentrestant
+            for c in set(a) | set(d):
+                if a.get(c, _RES) == d.get(c, _RES) or f.get(c, _RES) != a.get(c, _RES):
+                    continue                # el programa no l'ha tocat, o l'has canviat tu: mana el teu
+                if c in d:
+                    f[c] = d[c]
+                else:
+                    f.pop(c, None)
+        fora = set(abans) - vius
+        if fora:
+            ara[:] = [x for x in ara if str(x.get('id')) not in fora]
+        desa('discs.json', ara)
+    return ara
+
+
+def desa_artista(artistes, k):
+    """Desa un artista nou o corregit sobre l'arxiu d'ara (29/12/2026): abans s'escrivia tot el diccionari carregat
+    a l'inici de la tanda (que pot durar hores) i un artista creat mentrestant des de la pàgina o el mòbil es perdia
+    (el seu disc quedava amb l'artista «?»)."""
+    with comu.BLOC:
+        ara = llegeix('artistes.json', {})
+        ara[k] = artistes[k]
+        desa('artistes.json', ara)
+
+
 def nom_minuscules(v, nom, artistes, k):
     """Un nom tot en minúscules («almighty, the», copiat del nom de la carpeta) no és el de cap portada: si la font
     l'escriu amb majúscules, es queda el de la font, amb «, The» al final si el d'abans el portava (09/12/2026)."""
     # els noms amb xifres enganxades a lletres («thenewno2», «22-20s») són d'estil propi: es queden com són
     if v == v.lower() and nom != nom.lower() and re.search(r'[a-z]', v) and not re.search(r'[a-z]\d|\d[a-z]', v):
         artistes[k] = comu.art_carpeta(nom) if re.search(r',\s*the$', v, re.I) else nom
-        desa('artistes.json', artistes)
+        desa_artista(artistes, k)
 
 
 def id_artista(nom, artistes):
@@ -118,7 +172,7 @@ def id_artista(nom, artistes):
         t += 1
     k = 'a' + str(t)
     artistes[k] = nom
-    desa('artistes.json', artistes)
+    desa_artista(artistes, k)
     return k
 
 
@@ -1974,8 +2028,11 @@ def formata_tots():
     arrel = CFG.get('carpeta_musica', r'C:\SynologyMusic\Mi Musica')
     if not os.path.isdir(arrel) or not comu.nas_connectat():
         return          # sense connexió amb el NAS, els noms es canvien la propera vegada
-    with comu.BLOC:
-        discs = llegeix('discs.json', [])
+    discs = llegeix('discs.json', [])
+    abans_tot = instantania(discs)
+    # 29/12/2026 (fase 2): el recorregut ja no té les dades bloquejades (1-2 minuts); en acabar, `desa_fusionant()`
+    # posa els canvis sobre l'arxiu d'aquell moment. Només hi ha una feina alhora (`comu.agafa_feina`).
+    with contextlib.nullcontext():
         mtimes = {e.name: e.stat().st_mtime for e in os.scandir(arrel) if e.is_dir()}
         canvi = total = 0
         informe = []
@@ -2127,7 +2184,7 @@ def formata_tots():
                     informe.append(f'Arxius sense el format a «{c}» ({len(resten)}): ' + '; '.join(resten[:5])
                                    + (' …' if len(resten) > 5 else ''))
         if canvi:
-            desa('discs.json', discs)
+            desa_fusionant(discs, abans_tot)
     if total:
         log(f'NAS: {total} arxius amb el format «Artista - Disc - 01 - Cançó»')
     try:
@@ -3828,6 +3885,7 @@ def sincronitza_discogs():
     log(f'Discogs: {len(col)} edicions a la col·lecció de {usuari}')
     artistes = llegeix('artistes.json', {})
     discs = llegeix('discs.json', [])
+    abans_tot = instantania(discs)
     per_art = {}
     for d in discs:
         per_art.setdefault(N(artistes.get(str(d['artista']), '')), []).append(d)
@@ -3912,7 +3970,7 @@ def sincronitza_discogs():
                 d['edicions'] = ed_col[str(d['id'])]
             else:
                 d['edicions'] = {}   # mirat: no és a la col·lecció (la fitxa ho distingeix de «encara per mirar»)
-    desa('discs.json', discs)
+    desa_fusionant(discs, abans_tot)
     with open(os.path.join(comu.DADES, 'discogs_informe.txt'), 'w', encoding='utf-8') as f:
         f.write(f'Sincronització amb Discogs {datetime.datetime.now():%d/%m/%Y %H:%M}\n\n' + '\n'.join(sorted(informe)))
     log(f'Discogs: {actualitzats} discos marcats com a CD/vinil, {nous} discos nous (pendents). Detall a dades\\discogs_informe.txt')
@@ -5604,6 +5662,7 @@ def llegeix_nas():
         log(f'  NAS: error partint carpetes amb diversos discos {e!r}')
     artistes = llegeix('artistes.json', {})
     discs = llegeix('discs.json', [])
+    abans_tot = instantania(discs)
     per_carpeta = {d.get('carpeta'): d for d in discs if d.get('carpeta')}
     descartades = set(llegeix('ignorats.json', {}).get('carpetes', []))
     carpetes = {e.name for e in os.scandir(arrel) if e.is_dir()}
@@ -5698,7 +5757,7 @@ def llegeix_nas():
                 + (f' i {len(canviats) - 20} més' if len(canviats) > 20 else ''))
     except Exception as e:
         log(f'NAS: error mirant el suport dels arxius {e!r}')
-    desa('discs.json', discs)
+    desa_fusionant(discs, abans_tot)
     log(f'NAS: {nous} discos nous')
     if relleguts:
         log(f"NAS: temes tornats a llegir dels arxius: {'; '.join(relleguts)}")
@@ -5923,6 +5982,53 @@ def unifica_variables():
             log(f'Bitrate: {n} discos «sin» passen a «VBR» (la mitjana s\'hi afegirà a poc a poc)')
 
 
+def completa_un_disc(id_, t0):
+    """«Completa aquest disc» (29/12/2026, fase 2 del repàs d'agilitat; Ignasi: «està trigant moltíssim»): només
+    aquell disc. Abans es feien primer una vintena de passos que repassen tot el catàleg (traduccions, estils,
+    números de pista, migracions: cada un llegeix i desa discs.json sencer, i la tasca diària ja els fa) i, després
+    del disc, el guardià de les 3.300 carpetes del NAS (30 s a 2 minuts). Ara: neteja del nom, el disc, l'any i
+    l'edició, avís a la pàgina (`disc_llest`), i el guardià del NAS només si al disc li ha canviat l'artista, el
+    títol, l'any o els temes, o la seva carpeta encara no té el format; després, estrelles i so d'aquell disc."""
+    def el_disc():
+        return next((json.loads(json.dumps(d)) for d in llegeix('discs.json', []) if str(d.get('id')) == str(id_)), None)
+
+    def passos(*llista):
+        for nom, pas in llista:
+            try:
+                pas()
+            except Exception as e:
+                log(f'{nom}: error {e!r}')
+
+    clau = lambda d: [d.get(k) for k in ('artista', 'titol', 'any', 'temes', 'carpeta', 'temes_corregits', 'ident_temes')] if d else None
+    fets = 0
+    try:
+        abans = el_disc()
+        passos(('Pendents', lambda: repara_pendents(id_)), ('Pendents', lambda: repara_artista_any(id_)),
+               ('Caràtules no quadrades', lambda: revisa_caratules_girades(1, id_)))
+        fets = tanda('disc', 1, id_)
+        passos(("Any de l'original", lambda: revisa_anys(1, id_)), ('Edicions', lambda: revisa_versions(1, id_)))
+        disc_llest(id_)
+        despres = el_disc()
+        c = (despres or {}).get('carpeta')
+        if despres and c and (clau(abans) != clau(despres) or not CARPETA.match(c) or despres.get('reanomena_nas')
+                              or despres.get('carpeta_nova') or despres.get('arxius_pendents')):
+            passos(('Estils', unifica_estils), ('NAS', reanomena_pendents), ('NAS', formata_tots))
+        elif clau(abans) != clau(despres) or (abans or {}).get('estil') != (despres or {}).get('estil'):
+            passos(('Estils', unifica_estils))
+        passos(('Temes destacats', lambda: destaca_temes(1, id_)))
+
+        def so_disc():
+            import so
+            so.analitza(id_=id_, estat=estat)
+        passos(('So', so_disc))
+        estat(f'Fet (disc): {fets} discos amb dades noves en {int(time.time() - t0)} s · {datetime.datetime.now():%d/%m %H:%M}')
+    except Exception as e:
+        log(f'ERROR general: {e!r}')
+        estat(f'Error: {e}')
+    finally:
+        fonts._am_nav.tanca()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--mode', default='nit')
@@ -5983,6 +6089,8 @@ def main():
         except Exception as e:
             log(f'Edicions: error {e!r}')
         return
+    if a.mode == 'disc' and a.id:
+        return completa_un_disc(a.id, t0)
     try:
         migra_destacats()
     except Exception as e:
