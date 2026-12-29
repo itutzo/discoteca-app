@@ -154,4 +154,12 @@ comprova(gs['g5'] == 'Grup - 2001 - Sense Format', f"carpeta sense format: «Art
 comprova(gs['g6'] == 'Grup - 1999 - Ocupat' and any('Ocupat' in x for x in inf), 'si ja hi ha una carpeta amb el nom bo, no es toca i va a l\'informe')
 comprova(canvis == 3, f'3 carpetes reanomenades: {canvis}')
 
+# L'any de la reedició a les notes de l'edició (29/12/2026, 13th Floor Elevators / Collectables)
+_ae = lambda notes, orig: C.any_edicio({'notes': notes, 'titol': ''}, orig) if C._ANY_CREDIT.search(notes) else ('', '')
+comprova(_ae('Originally released in 1966 on International Artists.\n© All rights reserved 1993', '1966') == ('1993', 'credits'), '«© All rights reserved 1993»: reedició de 1993')
+comprova(_ae('(c) Rhino Entertainment Company 2005', '1990') == ('2005', 'credits'), '«(c) Segell 2005»: reedició de 2005')
+comprova(_ae('℗ & © 1993 Sony', '1966') == ('1993', 'credits'), '«℗ & © 1993»: com abans')
+comprova(not C._ANY_CREDIT.search('© Collectables Records Corp. Recorded 1999'), 'un any d\'una altra frase no és el del ©')
+comprova(not C._ANY_CREDIT.search('Copyright: 12 tracks, 2004'), 'una altra xifra pel mig: no val')
+
 print('\nTOT OK' if not mal else f'\n{mal} FALLEN')

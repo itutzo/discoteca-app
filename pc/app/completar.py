@@ -6005,10 +6005,11 @@ def _paraules(s):
     return ' '.join(re.findall(r'[a-z0-9]+', unicodedata.normalize('NFD', str(s or '')).encode('ascii', 'ignore').decode().lower()))
 
 
-_ANY_CREDIT = re.compile(r'(?:℗|©|\(p\)|\(c\)|\bp\s*&\s*c\b|\bcopyright\b|\bphonographic\b)\s*(?:(?:&|and|/)\s*(?:℗|©|\(p\)|\(c\))\s*)?((?:19|20)\d{2})',
+_ANY_CREDIT = re.compile(r'(?:℗|©|\(p\)|\(c\)|\bp\s*&\s*c\b|\bcopyright\b|\bphonographic\b)\s*(?:(?:&|and|/)\s*(?:℗|©|\(p\)|\(c\))\s*)?(?:[^\d\n.;:]{0,40}?\b)?((?:19|20)\d{2})\b',
                         re.I)
 
-
+# 29/12/2026 (13th Floor Elevators, Collectables: «© All rights reserved 1993»): entre el signe i l'any hi pot haver
+# el nom del segell o «All rights reserved», a la mateixa línia i sense cap altra xifra pel mig.
 def any_edicio(r, original=''):
     """L'any de l'edició de Discogs triada i d'on surt (28/12/2026: moltes reedicions, com les de Collectables, no
     tenen data a Discogs i la fitxa deia «Reedició» sense any). Per ordre: la data de Discogs; l'any més recent dels
@@ -6093,7 +6094,7 @@ def detecta_versio(d, rel_actual=None):
     return None
 
 
-VER_ANY = 1      # puja-ho si canvia la manera de trobar l'any de l'edició: les reedicions sense any es tornen a mirar
+VER_ANY = 2      # puja-ho si canvia la manera de trobar l'any de l'edició: les reedicions sense any es tornen a mirar
 
 
 def revisa_versions(n=100, id_=None):
