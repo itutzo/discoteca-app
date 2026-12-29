@@ -5277,7 +5277,7 @@ def millor_edicio(meus, rel, max_prova=6):
 
 TEMES_ENCAIXA = 0.6
 FALT_VERSIO = 4         # 29/12/2026: «[No Song]», «(no audio)» de Discogs són silencis, no cançons que falten.
-FALT_VERSIO = 12     # 29/12/2026 14:10: pistes de vídeo d'un CD amb el mateix títol que una cançó (Mando Diao, HIM), pista 0 repetida (Whiskeytown), arxiu del mateix número amb el títol semblant (Jack Bruce, Porno For Pyros), AllMusic com a segona font. Abans 8: 29/12/2026: una carpeta amb un sol disc d'una edició de diversos discos (Gun, Deluxe). Abans 7: xerrades, «Untitled 2» i temes «[Unlisted]» no compten. Abans 6: 29/12/2026: fitxes sense enllaç a MusicBrainz: el disc es busca per artista i títol
+FALT_VERSIO = 13     # 29/12/2026 14:10: pistes de vídeo d'un CD amb el mateix títol que una cançó (Mando Diao, HIM), pista 0 repetida (Whiskeytown), arxiu del mateix número amb el títol semblant (Jack Bruce, Porno For Pyros), AllMusic com a segona font. Abans 8: 29/12/2026: una carpeta amb un sol disc d'una edició de diversos discos (Gun, Deluxe). Abans 7: xerrades, «Untitled 2» i temes «[Unlisted]» no compten. Abans 6: 29/12/2026: fitxes sense enllaç a MusicBrainz: el disc es busca per artista i títol
 #FALT_VERSIO = 3         # 28/12/2026: els temes extra d'una edició ampliada que la carpeta no té no són «falten».
 # 27/12/2026: les cançons que falten es comparen amb els arxius de la carpeta, no amb la llista de la fitxa (fitxes de l'Access)
 TCOR_VERSIO = 2         # 21/11/2026: temes aparellats un a un, signes i parèntesis de Discogs, edició pels temes
@@ -5295,7 +5295,7 @@ def artista_variant(art_dg, nom_art, titol_dg, titol):
     return comu.NT(titol_dg or '') == comu.NT(titol or '') or comu.tema_igual(titol_dg or '', titol or '')
 
 
-_FARCIT = re.compile(r'^\W*untitled\s*[\(\[][^\)\]]*[\)\]]\W*$|^\W*(silence|silent( track)?|no song|no audio|empty track|untitled(\s*#?\d+)?|sin titulo|sense titol|hidden\s*track|(untitled\s+)?bonus(\s*track)?|blank|data track|enhanced( cd)?( content)?|\[?no title\]?)\W*$'
+_FARCIT = re.compile(r'^\W*untitled\s*[\(\[][^\)\]]*[\)\]]\W*$|^\W*(silence|silent( track)?|no song|no audio|empty track|untitled(\s*#?\d+)?|sin titulo|sense titol|hidden\s*track|(untitled\s+)?bonus(\s*track)?|blank(\s*track)?(\s*#?\d+)?|data track|enhanced( cd)?( content)?|\[?no title\]?)\W*$'
                      r'|\bbanter\b|[\(\[]\s*(unlisted|hidden)(\s*track)?\s*[\)\]]|\bvideo\b|\bvídeo\b|\bmaking of\b|\bdocumentary\b|\binterview\b|\bentrevista\b', re.I)
 
 

@@ -221,5 +221,10 @@ comprova(not C.edicio_no_encaixa(FIN, {'temes': dg(T[:8])}), 'carpeta amb «-Fin
 comprova(comu.mateix_artista('Bob Seger', comu.sense_banda('Bob Seger And The Silver Bullet Band'))
          and comu.sense_banda('Hall & Oates') == 'Hall & Oates', '«X And The Banda» és el mateix músic; «Hall & Oates» no es parteix')
 
+# Marc Broussard «Carencro»: 11 arxius «Blank Track» abans del tema amagat
+comprova(C.tema_de_farciment('Blank Track') and C.tema_de_farciment('Blank Track 12') and not C.tema_de_farciment('Blank Generation'),
+         '«Blank Track» és farciment; «Blank Generation» és una cançó')
+comprova(not C.edicio_no_encaixa(T[:6] + ['Blank Track'] * 7, {'temes': dg(T[:6])}), 'carpeta amb pistes «Blank Track»: l\'edició encaixa')
+
 print('\n' + ('TOT OK' if not mal else f'{mal} MAL'))
 sys.exit(1 if mal else 0)
