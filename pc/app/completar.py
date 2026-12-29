@@ -1679,6 +1679,25 @@ def treu_carpetes_bessones(discs, arrel, mtimes, informe):
         if len(cs) < 2:
             continue
         amb = [c for c in cs if c in de_fitxa]
+        if len(amb) > 1:
+            # totes tenen fitxa i és el mateix disc (la mateixa edició de Discogs/MusicBrainz, o el mateix grup i
+            # títol): les fitxes s'ajunten en una (la que té la teva nota) i les altres carpetes són còpies
+            # (29/12/2026, Buckcherry «Fifteen» 2005/2006)
+            fs = [d for d in discs if d.get('carpeta') in amb]
+            ed = [{(k, str(d[k])) for k in ('discogs_release', 'mb_release') if d.get(k)} for d in fs]
+            nt = {(d.get('artista'), NT(d.get('titol', ''))) for d in fs}
+            teus = [d for d in fs if d.get('classificacio') or d.get('notes')]
+            if len(fs) == len(amb) and (all(ed) and set.intersection(*ed) or len(nt) == 1 and all(nt.pop())) and len(teus) <= 1:
+                b = teus[0] if teus else max(fs, key=lambda d: (len(d.get('fonts') or []), not str(d.get('id', '')).startswith('nas')))
+                for x in fs:
+                    if x is not b:
+                        passa_estrelles(x, b)
+                        for s_ in suports(x):
+                            afegeix_suport(b, s_)
+                discs[:] = [d for d in discs if d is b or all(d is not x for x in fs)]
+                de_fitxa -= set(amb) - {b['carpeta']}
+                amb = [b['carpeta']]
+                log(f'  NAS: {len(fs)} fitxes del mateix disc amb carpetes idèntiques: es queda la de «{b["carpeta"]}»')
         if len(amb) != 1:
             informe.append(f'Carpetes bessones sense tocar ({"cap té fitxa" if not amb else "totes tenen fitxa"}): '
                            + '; '.join(f'«{c}»' for c in sorted(cs)))
@@ -2050,8 +2069,9 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
                 # edició, ja comprovada sencera (cap cançó hi falta), i porta totes les que faltaven a la vella: els
                 # temes de la vella que no s'aparellen són els mateixos escrits diferent («Little White Lies» / «I
                 # Told Those Little White Lies», dos temes en un arxiu); la vella va sencera a la paperera
-                completa = (mateixa_ed and mateix_grup and falten and not x.get('falten') and not x.get('falten_dub') and x.get('falt_c') == c
-                            and x.get('falt_v') == FALT_VERSIO and len(millor) * 2 >= len(tb)
+                # (la revisió de «falten» de la nova val amb qualsevol versió: les versions noves només treuen avisos)
+                completa = (mateixa_ed and mateix_grup and falten and not x.get('falten') and not x.get('falten_dub')
+                            and x.get('falt_c', c) == c and x.get('falt_rev') and len(millor) * 2 >= len(tb)
                             and all(any(comu.tema_igual(t, f) for t in tx) for f in falten))
                 if completa:
                     parelles.append((b, c, [arxius_t[cb][i] for i in sols] if arxius_t.get(cb) else []))
