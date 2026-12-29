@@ -1979,6 +1979,63 @@ def afegeix_temes_nous(b, ruta):
         pass
 
 
+def originals_de_fitxa(b):
+    """Els temes del disc ORIGINAL d'una fitxa (versió principal de Discogs o, si no, la primera edició oficial de
+    MusicBrainz), per saber si un tema que només és en una de dues carpetes és del disc o un extra d'una reedició.
+    Torna una llista de títols o None si no es pot saber (sense fonts o la font no respon)."""
+    f = b.get('fonts') or {}
+    try:
+        m = re.search(r'/release/(\d+)', str(f.get('Discogs') or ''))
+        rel = DG.release(m.group(1)) if m else None
+        t = temes_originals(rel) if rel else None
+        if t:
+            return [x for x in t if not tema_de_farciment(x)]
+    except Exception:
+        pass
+    try:
+        m = re.search(r'release-group/([0-9a-f-]{36})', str(f.get('MusicBrainz') or ''))
+        eds = fonts.mb_edicions_temes(m.group(1)) if m else None
+        if eds:
+            return [x for x in eds[0] if NT(x) and not tema_de_farciment(x)] or None
+    except Exception:
+        pass
+    return None
+
+
+def falten_en_altra_carpeta(discs, mtimes):
+    """29/12/2026 (Gun «Taking On The World»: la carpeta «Deluxe Edition» només porta el CD de bonus i la fitxa deia
+    que hi faltaven els 10 temes del disc, que són a la carpeta del costat): un tema no «falta» si és a la carpeta
+    d'una altra fitxa del mateix grup amb el mateix títol (o un títol que conté l'altre). Aquests temes passen de
+    `falten` a `falten_altra` {c: carpeta, t: [títols]} (informació). Cada carpeta continua sent un disc: no es mou res."""
+    per_art = {}
+    for d in discs:
+        if d.get('carpeta') in mtimes and d.get('titol') and d.get('artista'):
+            per_art.setdefault(str(d['artista']), []).append(d)
+    canvi = 0
+    for d in discs:
+        if not d.get('falten'):
+            if d.get('falten_altra') and d.get('falt_c') != d.get('carpeta'):
+                d.pop('falten_altra', None)
+                canvi += 1
+            continue
+        nt = NT(d.get('titol') or '')
+        for x in per_art.get(str(d.get('artista')), []):
+            ntx = NT(x.get('titol') or '')
+            if x is d or len(nt) < 3 or len(ntx) < 3 or not (nt in ntx or ntx in nt):
+                continue
+            tx = [t[1] for t in x.get('temes') or [] if len(t) > 1 and NT(t[1])]
+            hi_son = [u for u in d['falten'] if any(comu.tema_igual(u, t) for t in tx)]
+            if len(hi_son) >= 2 or (hi_son and len(hi_son) == len(d['falten'])):
+                d['falten'] = [u for u in d['falten'] if u not in hi_son]
+                d['falten_altra'] = {'c': x['carpeta'], 't': hi_son}
+                if not d['falten']:
+                    d.pop('falten', None)
+                    d.pop('falt_f2', None)
+                canvi += 1
+                break
+    return canvi
+
+
 def substitueix_incomplets(discs, arrel, mtimes, informe):
     """Norma de l'Ignasi (28/12/2026): «descarregaré de nou els discos que falten per completar; quan els passi a la
     carpeta de música hi haurà discos duplicats: en completar els nous, els antics s'han d'esborrar». Família de
@@ -2057,6 +2114,47 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
         if frozenset((cb, c)) not in dits:
             dits.add(frozenset((cb, c)))
             informe.append(text)
+    avisats = {}
+    _orig = {}
+
+    def menys_temes(b, c, tb, tx, millor, calla=False):
+        """NORMA (Ignasi, 29/12/2026 09:26): «si el nou té menys temes que el que teníem, s'ha d'avisar i detectar el
+        perquè abans de descartar-lo»; «mai combinarem els temes antics amb els del nou». Una altra carpeta del mateix
+        disc a la qual falten temes de la vella: no es mou res; la fitxa ho avisa amb el motiu (camp `nova_dif`):
+        temes extra d'una reedició que no són del disc original, la nova és incompleta, o no s'ha pogut comprovar."""
+        if id(b) not in _orig:
+            _orig[id(b)] = originals_de_fitxa(b)
+        orig = _orig[id(b)]
+        sols_v = [tb[i] for i in range(len(tb)) if i not in millor]
+        sols_n = [tx[j] for j in range(len(tx)) if j not in set(millor.values())]
+        es_orig = lambda t: any(comu.tema_igual(t, o) for o in orig or [])
+        parts = []
+        if orig:
+            ext = [t for t in sols_v if not es_orig(t)]
+            falt = [t for t in sols_v if es_orig(t)]
+            if ext:
+                parts.append(f'aquesta carpeta té {len(ext)} ' + ('tema extra que no és' if len(ext) == 1 else 'temes extra que no són')
+                             + ' del disc original (' + ', '.join(ext[:6]) + ')')
+            if falt:
+                parts.append("a l'altra hi " + ('falta' if len(falt) == 1 else 'falten') + ' del disc original: ' + ', '.join(falt[:6]))
+            fb = [o for o in orig if not any(comu.tema_igual(o, t) for t in tb)]
+            fn = [o for o in orig if not any(comu.tema_igual(o, t) for t in tx)]
+            if not fn:
+                parts.append("l'altra porta el disc original sencer")
+            if fb:
+                parts.append('a aquesta hi ' + ('falta' if len(fb) == 1 else 'falten') + ' del disc original: ' + ', '.join(fb[:6]))
+        else:
+            parts.append("no s'ha pogut comprovar amb les fonts quins temes són del disc original")
+            if sols_v:
+                parts.append("a l'altra no hi ha: " + ', '.join(sols_v[:6]))
+        if sols_n and not orig:
+            parts.append("l'altra porta: " + ', '.join(sols_n[:6]))
+        text = '; '.join(parts)
+        if calla and orig and not any(es_orig(t) for t in sols_v):
+            return orig, sols_v         # només extres de reedició: se substituirà
+        avisats[id(b)] = {'c': c, 'nv': len(tb), 'nn': len(tx), 'motiu': text}
+        avisa(b['carpeta'], c, f'Dues carpetes del mateix disc, no es toca res: «{b["carpeta"]}» ({len(tb)} temes) i «{c}» ({len(tx)} temes): {text}')
+        return orig, sols_v
     for b in velles:
         cb = b['carpeta']
         falten = b.get('falten') or []
@@ -2066,11 +2164,36 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
         tb = None
         # sense cançons que falten, només una fitxa nova de la mateixa edició
         cands = noves if falten else sorted({c for k in ed_b for c in per_ed.get(k, [])})
+        # 29/12/2026 (Bowie «The Man Who Sold The World»: dues fitxes d'edicions diferents de Discogs, la vella sense
+        # «falten»): només per AVISAR (mai per moure res), també les carpetes del mateix grup i títol
+        nomes_avis = set()
+        if not falten:
+            ja = set(cands)
+            for c in noves:
+                if c in ja or c == cb:
+                    continue
+                x = per_carpeta.get(c)
+                if (x is not None and str(x.get('artista')) == str(b.get('artista')) and NT(x.get('titol')) == nt_b) or \
+                        (x is None and len(nt_b) >= 3 and len(na_b) >= 3 and nt_b in noms_c[c][0] and na_b in noms_c[c][1]):
+                    nomes_avis.add(c)
+            cands = list(cands) + sorted(nomes_avis)
         for c in cands:
             if c == cb:
                 continue
             x = per_carpeta.get(c)
             if x is b:
+                continue
+            if c in nomes_avis:
+                if tb is None:
+                    tb = temes_de(cb)
+                tx = temes_de(c)
+                if len(tb) < 3 or len(tx) < 3:
+                    continue
+                ap_ = comu.aparella_temes(sense_article(tb), sense_article(tx))
+                # la vella té temes que l'altra no té, i s'assemblen prou per ser el mateix disc
+                if len(ap_) < len(tb) and len(ap_) >= max(3, (min(len(tb), len(tx)) + 1) // 2) \
+                        and (len(tx) < len(tb) or len(ap_) < len(tx)):
+                    menys_temes(b, c, tb, tx, ap_)
                 continue
             mateix_grup = x is not None and str(x.get('artista')) == str(b.get('artista'))
             mateix_titol = mateix_grup and NT(x.get('titol')) == nt_b
@@ -2083,7 +2206,15 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
             if len(tb) < 3:
                 break
             tx = temes_de(c)
-            if len(tx) < 3 or len(tx) + max(1, len(tb) // 5) <= len(tb):
+            if len(tx) < 3:
+                continue
+            if len(tx) + max(1, len(tb) // 5) <= len(tb):
+                # la nova té força menys temes: mai se substitueix sola; si és el mateix disc, s'avisa amb el motiu
+                mateix_disc = mateix_titol or (len(nt_b) >= 3 and nt_b in noms_c[c][0])
+                if mateix_disc and not (x is not None and (x.get('classificacio') or x.get('notes'))):
+                    ap_ = comu.aparella_temes(sense_article(tb), sense_article(tx))
+                    if len(ap_) >= max(3, (len(tx) + 1) // 2):
+                        menys_temes(b, c, tb, tx, ap_)
                 continue
             mateixa_ed = bool(ed_b & ed_c.get(c, set()))
             porta_falten = falten and sum(1 for f in falten if any(comu.tema_igual(t, f) for t in tx)) * 2 >= len(falten)
@@ -2115,12 +2246,29 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
                     continue
                 if len(sols) > max(1, len(tb) // 5) or arxius_t.get(cb) is None:
                     if len(sols) * 2 < len(tb):     # un altre disc del grup amb el mateix nom no fa soroll a l'informe
-                        avisa(cb, c, f'Disc incomplet sense substituir: «{cb}» -> «{c}» (la vella té ' +
-                                       ', '.join(f'«{tb[i]}»' for i in sols[:5]) + ', que no és a la nova)')
+                        menys_temes(b, c, tb, tx, millor)
+                    continue
+                # NORMA (Ignasi, 29/12/2026 09:26): la vella té algun tema que la nova no té. Abans de descartar la
+                # vella s'ha de saber per què: només se substitueix si aquests temes NO són del disc original (extres
+                # d'una reedició; «Take Me Back To You», Kerosene Hat). Si són del disc original (la nova és
+                # incompleta; «Ursula Major», Redhead) o no es pot comprovar, no es toca res i la fitxa ho avisa
+                orig, sols_v = menys_temes(b, c, tb, tx, millor, calla=True)
+                if not orig or any(comu.tema_igual(t, o) for t in sols_v for o in orig):
                     continue
             parelles.append((b, c, [arxius_t[cb][i] for i in sols]))
+    # l'avís de «dues carpetes del mateix disc» a la fitxa: el d'ara, o cap si ja no passa
+    n_avis = 0      # els avisos també són canvis: formata_tots() només desa si n'hi ha
+    for d in discs:
+        nou = avisats.get(id(d))
+        if nou:
+            if d.get('nova_dif') != nou:
+                d['nova_dif'] = nou
+                n_avis += 1
+        elif d.get('nova_dif'):
+            d.pop('nova_dif', None)
+            n_avis += 1
     if not parelles:
-        return 0
+        return n_avis
     per_vella, per_nova = {}, {}
     for b, c, _ in parelles:
         per_vella.setdefault(id(b), []).append(c)
@@ -2179,7 +2327,7 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
         # el bitrate era el dels arxius vells: es torna a calcular amb els nous (el d'abans queda a `bitrate_abans`)
         bitrate_de_nou(b)
         for k in ('fmt_m', 'nas_m', 'nas_t', 'falten', 'falt_rev', 'extres_ed', 'dup_m', 'dfm_m', 'sup_m',
-                  'ver_rev', 'ver_m', 'tcor_rev'):
+                  'ver_rev', 'ver_m', 'tcor_rev', 'nova_dif', 'falten_altra'):
             b.pop(k, None)
         b['reintenta'] = True
         b['completa_ara'] = True        # el botó «Busca discos nous al NAS» i el vigilant la completen de seguida
@@ -2193,7 +2341,7 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
             f'«.Paperera duplicats {AVUI}» i la fitxa passa a la carpeta nova')
     if fora:
         discs[:] = [d for d in discs if id(d) not in fora]
-    return canvi
+    return canvi + n_avis
 
 
 def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
@@ -2461,6 +2609,7 @@ def formata_tots():
         # 28/12/2026: un disc incomplet descarregat de nou sencer: la carpeta vella va a la paperera i la fitxa passa a la nova
         try:
             canvi += substitueix_incomplets(discs, arrel, mtimes, informe)
+            canvi += falten_en_altra_carpeta(discs, mtimes)
         except Exception as e:
             log(f'  NAS: error substituint discos incomplets {e!r}')
         # 08/12/2026: un disc arribat en dues carpetes (còpia tallada i la resta després): els temes que falten van a la
@@ -4999,7 +5148,7 @@ def millor_edicio(meus, rel, max_prova=6):
 
 TEMES_ENCAIXA = 0.6
 FALT_VERSIO = 4         # 29/12/2026: «[No Song]», «(no audio)» de Discogs són silencis, no cançons que falten.
-FALT_VERSIO = 6     # 29/12/2026: fitxes sense enllaç a MusicBrainz: el disc es busca per artista i títol
+FALT_VERSIO = 7     # 29/12/2026: xerrades, «Untitled 2» i temes «[Unlisted]» no compten. Abans 6: 29/12/2026: fitxes sense enllaç a MusicBrainz: el disc es busca per artista i títol
 #FALT_VERSIO = 3         # 28/12/2026: els temes extra d'una edició ampliada que la carpeta no té no són «falten».
 # 27/12/2026: les cançons que falten es comparen amb els arxius de la carpeta, no amb la llista de la fitxa (fitxes de l'Access)
 TCOR_VERSIO = 2         # 21/11/2026: temes aparellats un a un, signes i parèntesis de Discogs, edició pels temes
@@ -5017,13 +5166,15 @@ def artista_variant(art_dg, nom_art, titol_dg, titol):
     return comu.NT(titol_dg or '') == comu.NT(titol or '') or comu.tema_igual(titol_dg or '', titol or '')
 
 
-_FARCIT = re.compile(r'^\W*untitled\s*[\(\[][^\)\]]*[\)\]]\W*$|^\W*(silence|silent( track)?|no song|no audio|empty track|untitled|sin titulo|sense titol|hidden track|blank|data track|enhanced( cd)?( content)?|\[?no title\]?)\W*$'
-                     r'|\bvideo\b|\bvídeo\b|\bmaking of\b|\bdocumentary\b|\binterview\b|\bentrevista\b', re.I)
+_FARCIT = re.compile(r'^\W*untitled\s*[\(\[][^\)\]]*[\)\]]\W*$|^\W*(silence|silent( track)?|no song|no audio|empty track|untitled(\s*#?\d+)?|sin titulo|sense titol|hidden track|blank|data track|enhanced( cd)?( content)?|\[?no title\]?)\W*$'
+                     r'|\bbanter\b|[\(\[]\s*(unlisted|hidden)( track)?\s*[\)\]]|\bvideo\b|\bvídeo\b|\bmaking of\b|\bdocumentary\b|\binterview\b|\bentrevista\b', re.I)
 
 
 def tema_de_farciment(t):
     """Temes de Discogs que no són cançons de la carpeta: el silenci, «Untitled», els vídeos i el contingut multimèdia
-    d'un CD («Making Of The "Just Because" Video» de Jane's Addiction). No compten per a «Falten cançons»."""
+    d'un CD («Making Of The "Just Because" Video» de Jane's Addiction). No compten per a «Falten cançons».
+    29/12/2026 (auditoria dels discos tornats a baixar per un avís fals): tampoc les xerrades entre temes («(Alabama
+    Ass Whuppin Banter)»), «Untitled 2» ni els temes que Discogs marca «[Unlisted]» / «(Hidden Track)»."""
     return bool(_FARCIT.search(unicodedata.normalize('NFKD', t or '').encode('ascii', 'ignore').decode()))
 
 
