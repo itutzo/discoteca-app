@@ -2049,7 +2049,8 @@ def falten_en_altra_carpeta(discs, mtimes):
         nt = NT(d.get('titol') or '')
         for x in per_art.get(str(d.get('artista')), []):
             ntx = NT(x.get('titol') or '')
-            if x is d or len(nt) < 3 or len(ntx) < 3 or not (nt in ntx or ntx in nt):
+            mateixa_ed = bool(d.get('discogs_release')) and d.get('discogs_release') == x.get('discogs_release')   # dos discos d'una edició, una carpeta cadascun (Vintage Trouble «EP II»)
+            if x is d or not mateixa_ed and (len(nt) < 3 or len(ntx) < 3 or not (nt in ntx or ntx in nt)):
                 continue
             tx = [t[1] for t in x.get('temes') or [] if len(t) > 1 and NT(t[1])]
             hi_son = [u for u in d[clau] if any(comu.tema_igual(u, t) for t in tx)]
@@ -5276,7 +5277,7 @@ def millor_edicio(meus, rel, max_prova=6):
 
 TEMES_ENCAIXA = 0.6
 FALT_VERSIO = 4         # 29/12/2026: «[No Song]», «(no audio)» de Discogs són silencis, no cançons que falten.
-FALT_VERSIO = 10     # 29/12/2026 14:10: pistes de vídeo d'un CD amb el mateix títol que una cançó (Mando Diao, HIM), pista 0 repetida (Whiskeytown), arxiu del mateix número amb el títol semblant (Jack Bruce, Porno For Pyros), AllMusic com a segona font. Abans 8: 29/12/2026: una carpeta amb un sol disc d'una edició de diversos discos (Gun, Deluxe). Abans 7: xerrades, «Untitled 2» i temes «[Unlisted]» no compten. Abans 6: 29/12/2026: fitxes sense enllaç a MusicBrainz: el disc es busca per artista i títol
+FALT_VERSIO = 11     # 29/12/2026 14:10: pistes de vídeo d'un CD amb el mateix títol que una cançó (Mando Diao, HIM), pista 0 repetida (Whiskeytown), arxiu del mateix número amb el títol semblant (Jack Bruce, Porno For Pyros), AllMusic com a segona font. Abans 8: 29/12/2026: una carpeta amb un sol disc d'una edició de diversos discos (Gun, Deluxe). Abans 7: xerrades, «Untitled 2» i temes «[Unlisted]» no compten. Abans 6: 29/12/2026: fitxes sense enllaç a MusicBrainz: el disc es busca per artista i títol
 #FALT_VERSIO = 3         # 28/12/2026: els temes extra d'una edició ampliada que la carpeta no té no són «falten».
 # 27/12/2026: les cançons que falten es comparen amb els arxius de la carpeta, no amb la llista de la fitxa (fitxes de l'Access)
 TCOR_VERSIO = 2         # 21/11/2026: temes aparellats un a un, signes i parèntesis de Discogs, edició pels temes
@@ -5462,6 +5463,7 @@ def marca_falten(d, temes_dg, base=None):
             seus = [t.get('titol') for t in seus_t]
             d['disc_ed'] = {'n': k, 'de': len(per_disc)}
     falten = []
+    parells = {}
     if meus and len(temes_f) < len(seus):
         # primer els parèntesis equivalents («In A Moment (Remix)» = «(Toydrum Remix)»), abans que l'aparellament
         # general doni aquest arxiu a un altre tema amb el mateix títol («(Alternative Version)», Stereophonics)
@@ -5616,6 +5618,28 @@ def marca_falten(d, temes_dg, base=None):
             d.pop('falt_f2', None)
             if m_rg and eds is None:
                 d.pop('falt_v', None)       # MusicBrainz no ha respost: es tornarà a mirar
+            # 29/12/2026 (Monk «At Carnegie Hall», avís cert que passava a «no confirmat» perquè MusicBrainz no
+            # troba el disc): sense segona font, els forats de la numeració dels arxius confirmen l'avís. Si els
+            # arxius de la carpeta porten el número de pista del disc (4 de cada 5 aparellats coincideixen amb
+            # l'ordre de Discogs) i el número d'un tema que falta no hi és, entre els que sí que hi són, aquell
+            # tema falta de debò. No depèn de cap edició: és el que diu la mateixa carpeta.
+            if dubtosos and not altres_orig and un_disc and parells and len(nums) == len(meus) and all(x.isdigit() for x in nums) \
+                    and not d.get('disc_ed'):
+                tinc = {int(x) for x in nums} | {int(k) for k in (str(t[0]).lstrip('0') for t in temes_f if not NT(t[1])) if k.isdigit()}
+                be = sum(1 for i, j in parells.items() if int(nums[i]) == j + 1)
+                if tinc and be >= 0.8 * len(parells) and be >= 3:
+                    usats, conf = set(), []
+                    for u in dubtosos:
+                        j = next((j for j, x in enumerate(seus) if j not in usats and j not in parells.values() and x == u), None)
+                        if j is None:
+                            continue
+                        usats.add(j)
+                        if j + 1 not in tinc and j + 1 < max(tinc):
+                            conf.append(u)
+                    if conf:
+                        falten = conf
+                        dubtosos = [u for u in dubtosos if u not in conf]
+                        d['falt_f2'] = 'la numeració dels arxius'
     if dubtosos:
         d['falten_dub'] = dubtosos[:30]
     else:

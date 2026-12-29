@@ -21,7 +21,7 @@ def comprova(cond, text):
 
 T = ['Alpha Song', 'Bravo Song', 'Charlie Song', 'Delta Song', 'Echo Song', 'Foxtrot Song', 'Golf Song', 'Hotel Song', 'India Song', 'Juliet Song']
 CARPETA = {}
-C.temes_carpeta = lambda d, complets=False: [[str(i + 1), t, '', '', 0, 0] for i, t in enumerate(CARPETA[d['carpeta']])]
+C.temes_carpeta = lambda d, complets=False: [[str(t[0]), t[1], '', '', 0, 0] if isinstance(t, tuple) else [str(i + 1), t, '', '', 0, 0] for i, t in enumerate(CARPETA[d['carpeta']])]
 MB = {}
 
 
@@ -183,6 +183,23 @@ comprova(C.tema_de_farciment('Bonus Track') and C.tema_de_farciment('Ghost Light
 comprova(not C.tema_de_farciment('Bonus') is None and not C.tema_de_farciment('Hidden Place') and not C.tema_de_farciment('Bonus Beats Blues'), 'títols de debò amb «Hidden»/«Bonus» es queden')
 comprova(C.edicio_no_encaixa(T[:8], {'temes': dg(['Intro', 'Born 2 Da Bad', 'Straight Up Gangsta', 'Murder 1', 'Outro'])}), 'edició d\'un altre disc (cap tema igual): no encaixa')
 comprova(not C.edicio_no_encaixa(T[:5], {'temes': dg(T)}), 'carpeta amb la meitat del disc: sí que encaixa (l\'avís de falten es manté)')
+
+# 29/12/2026 (Monk «At Carnegie Hall»): sense segona font, els forats de la numeració dels arxius confirmen l'avís
+C.temes_carpeta = lambda d, complets=False: [[str(t[0]), t[1], '', '', 0, 0] for t in CARPETA[d['carpeta']]]
+CARPETA['forat'] = [(1, T[0]), (2, T[1]), (4, T[3]), (5, T[4]), (8, T[7])]
+d = {'carpeta': 'forat', 'titol': 'Disc Sense Segona Font', '_art': 'Ningu', 'fonts': {'Discogs': 'x'}}
+fonts.mb_grup_per_nom = lambda a, t: ''
+f = C.marca_falten(d, dg(T[:9]), T[:9])
+comprova(f == [T[2], T[5], T[6]] and d.get('falten_dub') == [T[8]] and d.get('falt_f2') == 'la numeració dels arxius',
+         'sense segona font: els temes 3, 6 i 7 (forats de la numeració) falten de debò; el 9, del final, queda sense confirmar')
+CARPETA['seguit'] = [(i + 1, t) for i, t in enumerate(T[:6])]
+d = {'carpeta': 'seguit', 'titol': 'Disc Sense Segona Font', '_art': 'Ningu', 'fonts': {'Discogs': 'x'}}
+f = C.marca_falten(d, dg(T[:8]), T[:8])
+comprova(not f and len(d.get('falten_dub') or []) == 2, 'sense forats (falten els dos últims): continua sense confirmar')
+CARPETA['altre_ordre'] = [(1, T[4]), (2, T[0]), (3, T[7]), (5, T[1]), (6, T[3])]
+d = {'carpeta': 'altre_ordre', 'titol': 'Disc Sense Segona Font', '_art': 'Ningu', 'fonts': {'Discogs': 'x'}}
+f = C.marca_falten(d, dg(T[:9]), T[:9])
+comprova(not f, 'arxius numerats en un altre ordre que el disc: els forats no proven res')
 
 print('\n' + ('TOT OK' if not mal else f'{mal} MAL'))
 sys.exit(1 if mal else 0)
