@@ -241,7 +241,7 @@ fieldset.sups input{width:auto}
         <button class="chip" type="button" data-sup="fis" aria-pressed="false">Físics</button>
         <button class="chip" type="button" data-sup="pend" aria-pressed="false">Pendents</button>
         <button class="chip" type="button" data-sup="inc" aria-pressed="false" title="Discos amb algun camp buit">Incomplets</button>
-        <button class="chip" type="button" data-sup="anydif" aria-pressed="false" title="Discos on l'any de la fitxa no és el de l'original">Any diferent</button>
+        <button class="chip" type="button" data-sup="anydif" aria-pressed="false" title="Discos on l'any de la fitxa no coincideix amb el que diuen les fonts">Any diferent</button>
         <button class="chip" type="button" data-sup="falten" aria-pressed="false" title="Discos on a la carpeta hi falta alguna cançó respecte al disc de Discogs">Falten cançons</button>
         <button class="chip" type="button" data-sup="ammira" aria-pressed="false" title="Discos que has marcat per consultar a AllMusic. Quan vulguis, digues a Claude «fes la llista d'AllMusic»">Per mirar a AllMusic</button>
         <button class="chip recbtn" type="button" id="recsBtn" title="Recomanacions generals segons el teu perfil">★ Recomanacions</button>
@@ -717,7 +717,7 @@ function filtered(){
 function cardHTML(d){
   return `<button class="card" type="button" data-open="${esc(d.id)}">${sleeveHTML(d,false)}
     <span class="t">${esc(d.titol||'(sense títol)')}</span><span class="a">${esc(artName(d.artista))}</span>
-    <span class="m">${d.any?`<span>${esc(d.any)}</span>`:''}${d.versio?.re?`<span title="${esc(versioText(d))}">Reedició${d.versio.any?' '+esc(d.versio.any):''}</span>`:''}${d.classificacio?`<span>★ ${esc(decimal(d.classificacio))}</span>`:''}</span></button>`;
+    <span class="m">${d.any?`<span>${esc(d.any)}</span>`:''}${d.classificacio?`<span>★ ${esc(decimal(d.classificacio))}</span>`:''}</span></button>`;
 }
 function render(){
   const list = filtered();
@@ -754,7 +754,29 @@ function versioText(d){
 // any de l'original: el de Discogs (versió principal) o, si no, el del nom de la carpeta «Artista - 1990 - Títol»
 function anyOriginal(d){ return String(d.any_ok || d.versio?.orig || ((d.carpeta || '').match(/ - ((?:19|20)\d{2}) - /) || [])[1] || '').slice(0, 4); }
 // l'any de la fitxa no és el de l'original (p. ex. un any de l'Access): s'avisa, no es canvia sol
-function anyDiferent(d){ const o = anyOriginal(d), a = String(d.any || '').slice(0, 4); return !!(o && /^\d{4}$/.test(a) && a !== o); }
+function anyDiferent(d){ const o = anyOriginal(d), a = String(d.any || '').slice(0, 4); return !!(o && /^\d{4}$/.test(a) && a !== o && String(d.any_meu || '') !== a); }
+// l'avís «Any diferent» de la fitxa (29/12/2026, Ignasi: «és bastant confús»): què diu la fitxa, què diu cada font i
+// un botó per a cada any, perquè es pugui arreglar amb un clic; «Deixa …» (camp any_meu) el treu de la llista
+function anyAvis(d){
+  if(!anyDiferent(d)) return '';
+  const a = String(d.any).slice(0, 4), o = anyOriginal(d);
+  const f = Object.entries(d.any_dub || d.any_fonts || {}).filter(([, v]) => /^\d{4}/.test(String(v)));
+  const diuen = f.length ? f.map(([k, v]) => `${esc(k)} diu ${esc(String(v).slice(0, 4))}`).join(', ') : `${d.versio?.orig ? 'Discogs' : 'la carpeta'} diu ${esc(o)}`;
+  const anys = [...new Set([...f.map(([, v]) => String(v).slice(0, 4)), o])].filter(x => x && x !== a).sort();
+  const escriu = typeof canWrite === 'undefined' || canWrite;
+  return `<div class="notice"><b>Any del disc:</b> la fitxa diu <b>${esc(a)}</b>; ${diuen}.${escriu ? `<br>${anys.map(x => `<button class="btn" type="button" data-anyposa="${esc(x)}" style="padding:3px 10px;margin:6px 6px 0 0">Posa ${esc(x)}</button>`).join('')}<button class="btn ghost" type="button" data-anyposa="" style="padding:3px 10px;margin:6px 0 0 0">Deixa ${esc(a)}</button>` : ''}<br><span style="font-size:12px;opacity:.8">Si no fas res, el programa només el canviarà sol quan dues fonts coincideixin. La carpeta del NAS agafa l'any de la fitxa.</span></div>`;
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-anyposa]'); if(!b || !current) return;
+  const d = current, rec = {...d}, x = b.dataset.anyposa;
+  if(x){ rec.any = x; rec.any_meu = x; } else rec.any_meu = String(d.any).slice(0, 4);
+  b.disabled = true;
+  try{
+    await postJSON('/api/disc', typeof desaCanvi === 'function' ? rec : {...rec, _base: d});
+    if(x) d.any = x; d.any_meu = rec.any_meu;
+    render(); renderSheet(); toast(x ? `Any canviat a ${x}. La carpeta del NAS agafarà aquest any sola.` : 'Es queda el teu any.');
+  }catch{ b.disabled = false; toast('No s\'ha pogut desar.'); }
+});
 // quina edició tens de cada suport: MP3 (la de la carpeta) i CD i vinil (la teva col·lecció de Discogs)
 function edicioText(e, orig){
   const re = (orig && e.any && e.any > orig) || /Reissue|Remaster|Repress|Deluxe|Expanded/i.test(e.format || '');
@@ -830,8 +852,8 @@ function renderSheet(){
     ${d.comp_cap && (d.temes||[]).some(t => t.length > 2 && !t[2] && !SENSE_AUTOR.test(String(t[1]||''))) ? `<div class="who2">Compositors: cap font en té dels temes que falten (mirat el ${esc(String(d.comp_cap).split('-').reverse().join('/'))}); es poden escriure amb «Edita».</div>` : ''}
     ${d.estat==='pendent'?'<div class="notice">Pendent de completar: el procés automàtic hi afegirà les dades que falten.</div>':''}
     ${(()=>{ const f = faltaDades(d); if(!f.length) return ''; const ff = (d.font_fallada||[]).join(', '); const quan = d.fall_proper ? `el ${esc(d.fall_proper.split('-').reverse().join('/'))}` : 'a la tasca diària (14:30)'; return ff ? `<div class="who2">Hi falta: ${esc(f.join(', '))}. L'última vegada no ${(d.font_fallada||[]).length>1?'han':'ha'} respost: ${esc(ff)}. El programa ho tornarà a provar sol ${quan}.</div>` : !d.proc ? `<div class="who2">Hi falta: ${esc(f.join(', '))}. Encara no s'ha repassat; es farà sol.</div>` : `<div class="notice">Hi falta: ${esc(f.join(', '))}. Les fonts han respost i no ho tenen; es pot omplir a mà amb «Edita».</div>`; })()}
-    ${anyDiferent(d)?`<div class="notice">L'any de la fitxa (${esc(String(d.any).slice(0,4))}) no és el de l'original (${esc(anyOriginal(d))}, segons ${d.any_ok?'les fonts':d.versio?.orig?'Discogs':'el nom de la carpeta'}). ${d.any_dub?`Les fonts no coincideixen (${esc(Object.entries(d.any_dub).map(([k,v])=>k+' '+v).join(', '))}): el programa no el canvia sol; si cal, corregeix-lo amb «Edita».`:d.any_ok?'L\'has canviat a mà: es queda el teu.':'El programa el corregirà sol (la fitxa i la carpeta del NAS) quan el comprovi amb Discogs i MusicBrainz.'}</div>`:''}
-    ${d.any_abans!=null&&String(d.any_abans)!==String(d.any||'')&&!anyDiferent(d)?`<div class="who2">Any corregit sol: abans ${esc(String(d.any_abans||'(buit)'))}, ara el de l'original${d.any_fonts?' ('+esc(Object.entries(d.any_fonts).map(([k,v])=>k+' '+v).join(', '))+')':''}.</div>`:''}
+    ${anyAvis(d)}
+    ${d.any_abans!=null&&String(d.any_abans)!==String(d.any||'')&&!anyDiferent(d)?`<div class="who2">Any del disc corregit sol: abans ${esc(String(d.any_abans||'(buit)'))}, ara ${esc(String(d.any||''))}${d.any_fonts?' ('+esc(Object.entries(d.any_fonts).map(([k,v])=>k+' '+v).join(', '))+')':''}.</div>`:''}
     ${d.falten?.length?`<div class="notice">A la carpeta hi falten ${d.falten.length} ${d.falten.length===1?'tema':'temes'} respecte al disc de Discogs${d.falt_f2?' (confirmat amb '+esc(d.falt_f2)+')':''}: ${esc(d.falten.join(', '))}.</div>`:''}
     ${amLinia(d)}
     ${d.falten_dub?.length?`<div class="who2">Discogs té ${d.falten_dub.length} ${d.falten_dub.length===1?'tema':'temes'} més que la teva carpeta, però no s'ha pogut confirmar amb una segona font (pot ser una altra edició; no compta com a cançons que falten): ${esc(d.falten_dub.join(', '))}.</div>`:''}
@@ -849,8 +871,7 @@ function renderSheet(){
         <div class="score">
           <div><b>${d.classificacio?esc(decimal(d.classificacio)):'—'}</b><span>La meva nota</span></div>
           ${d.clasamg && d.clasamg!=='sin'?`<div><b>${esc(decimal(d.clasamg))}</b><span>AllMusic</span></div>`:''}
-          ${d.any?`<div><b>${esc(d.any)}</b><span>${d.versio?.re?'Any de l\'original':'Any'}</span></div>`:''}
-          ${d.versio?.re&&d.versio.any?`<div><b>${esc(d.versio.any)}</b><span>Reedició</span></div>`:''}
+          ${d.any?`<div><b>${esc(d.any)}</b><span>Any del disc</span></div>`:''}
         </div>
         <dl class="facts">
           ${fact('Suport', supList(d).map(s=>(SUPS.find(x=>x[0]===s)||[s,s.toUpperCase()])[1]).join(' · '))}${fact('Bitrate', d.bitrate && (/^\d+$/.test(d.bitrate)? d.bitrate+' kbps' : d.bitrate))}

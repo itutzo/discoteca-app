@@ -1589,7 +1589,8 @@ def guardia_carpetes(discs, arrel, mtimes, artistes, informe):
         m = CARPETA.match(c)
         art_nom = artistes.get(str(d.get('artista')), '')
         any_f = str(d.get('any') or '').strip()
-        any_cal = bool(m) and (d.get('any_ok') and any_f == d['any_ok'] or any_f and tornats.get(str(d.get('id'))) == any_f
+        # 29/12/2026: l'any triat per l'Ignasi amb els botons de l'avís «Any del disc» (camp any_meu) també va a la carpeta
+        any_cal = bool(m) and (d.get('any_ok') and any_f == d['any_ok'] or comu.any_valid(any_f) and str(d.get('any_meu') or '') == any_f or any_f and tornats.get(str(d.get('id'))) == any_f
                                 and (any_prog.get(c) == any_f or d.get('carp_any') == any_f)) \
             and m.group(2) != any_f
         # «… - Welcome To The Cruel World [Album]»: l'etiqueta del tipus de disc no és del títol (29/12/2026)
@@ -5948,9 +5949,16 @@ def revisa_falten(n=150):
                     d.pop('falt_v', None)       # MusicBrainz no ha respost: es tornarà a mirar
                     if d.get('falten'):
                         # 29/12/2026: un avís ja confirmat no passa a «no confirmat» perquè MusicBrainz no respon
-                        # aquesta nit (el botó «Falten cançons» es buidava): es queda com estava
-                        n_falten += 1
-                        continue
+                        # aquesta nit (el botó «Falten cançons» es buidava): es queda, però només els temes que el
+                        # càlcul d'ara també troba a faltar (confirmats o no): un tema que ara sí que s'aparella amb
+                        # un arxiu de la carpeta («Sadness» = «A Little Sadness», Porno For Pyros) surt de l'avís
+                        ara = {comu.NT(u) for u in (falten or []) + (dubtosos or [])}
+                        queden = [u for u in d['falten'] if comu.NT(u) in ara]
+                        if queden:
+                            d['falten'] = queden
+                            n_falten += 1
+                            continue
+                        d.pop('falten', None)
                 for k, v in (('falten_dub', dubtosos), ('falt_f2', f2), ('disc_ed', disc_ed)):
                     if v:
                         d[k] = v
@@ -6226,6 +6234,10 @@ def aplica_any(d, estat, nou, vots):
     """Desa el resultat de `decideix_any()` a la fitxa. Torna True si l'any ha canviat."""
     d['any_v'], d['any_rev'], d['any_src'] = ANY_VERSIO, AVUI, clau_fonts_any(d)
     d['any_fonts'] = vots
+    # 29/12/2026: «Deixa <any>» a l'avís de la fitxa (camp any_meu): l'Ignasi ha dit que aquest és l'any bo
+    if estat in ('canvia', 'torna', 'dubte') and str(d.get('any_meu') or '') and str(d.get('any_meu')) == str(d.get('any') or '')[:4]:
+        d.pop('any_dub', None)
+        return False
     d.pop('any_dub', None)
     if estat == 'torna':
         # l'any que el programa havia posat amb una sola font, o amb fonts que no coincideixen, torna al d'abans
