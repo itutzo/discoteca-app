@@ -5598,7 +5598,9 @@ def marca_falten(d, temes_dg, base=None):
         # fa de segona font. El programa no consulta mai AllMusic.
         font2 = 'MusicBrainz'
         am_t = [t for t in ((d.get('am') or {}).get('t') or []) if isinstance(t, str)]
-        if not eds and len(am_t) >= 2 and comu.temes_coincidents(meus, am_t) >= max(2, len(meus) // 2):
+        # 29/12/2026: si hi ha la pàgina d'AllMusic, mana sempre (abans només quan MusicBrainz no responia, i l'avís
+        # de Michael Monroe «Peace Of Mind» canviava d'un dia per l'altre segons si MusicBrainz responia)
+        if len(am_t) >= 2 and comu.temes_coincidents(meus, am_t) >= max(2, len(meus) // 2):
             eds, font2 = [am_t], 'AllMusic'
             d['falt_v'] = FALT_VERSIO
         if eds:
@@ -6031,11 +6033,20 @@ def revisa_falten(n=150):
                     d.pop('fmt_m', None)
                 if not data:
                     continue
+                c_abans = d.get('falt_c')
                 d['falt_rev'] = data
                 d['falt_v'] = FALT_VERSIO
                 d['falt_c'] = d.get('carpeta')
+                if fv:
+                    d['falt_mb'] = data
                 if not fv:
                     d.pop('falt_v', None)       # MusicBrainz no ha respost: es tornarà a mirar
+                    # 29/12/2026 (QOTSA «Over The Years…»: 7 extres d'edició passaven a «no confirmat» el dia que
+                    # MusicBrainz no responia): el que va dir MusicBrainz l'última vegada es queda fins que torni a
+                    # respondre, si la carpeta és la mateixa i el càlcul d'ara no confirma res per una altra via
+                    if not d.get('falten') and not falten and dubtosos and c_abans == d.get('carpeta') \
+                            and (d.get('extres_ed') or d.get('falt_mb')):
+                        continue
                     if d.get('falten'):
                         # 29/12/2026: un avís ja confirmat no passa a «no confirmat» perquè MusicBrainz no respon
                         # aquesta nit (el botó «Falten cançons» es buidava): es queda, però només els temes que el
