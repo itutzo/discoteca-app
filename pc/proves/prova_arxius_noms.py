@@ -244,7 +244,7 @@ comprova(not C.copies_arxius({'carpeta': c, 'temes': []}, nas), 'mateix número 
 c = "Coheed And Cambria - 2005 - Good Apollo I'm Burning Star IV, Volume One From Fear Through The Eyes Of Madness"
 f = "Coheed And Cambria - Good Apollo I'm Burning Star IV, Volume One From Fear Through The Eyes Of Madness - 12 - The Willing Well I Fuel For The Feeding End.mp3"
 carpeta(c, [(1, f)])
-pap = os.path.join('C:' + os.sep + 'SynologyMusic', 'Mi Musica', '.Paperera duplicats 2026-12-29')
+pap = os.path.join('C:' + os.sep + 'SynologyMusic', 'Paperera duplicats 2026-12-29')
 d1 = C.desti_paperera(pap, os.path.join(c, f), os.path.join(nas, c, f))
 d2 = C.desti_paperera(pap, c, os.path.join(nas, c))
 comprova(len(d1) <= 240 and d1.endswith('.mp3') and ' - 12 - ' in d1, 'arxiu amb el camí massa llarg: a la paperera amb el nom de carpeta escurçat (%d caràcters)' % len(d1))

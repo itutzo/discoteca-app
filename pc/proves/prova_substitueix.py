@@ -153,7 +153,7 @@ C.originals_de_fitxa = lambda b: ORIG.get(b['id'])
 mtimes = {e.name: e.stat().st_mtime for e in os.scandir(nas) if e.is_dir()}
 informe = []
 n = C.substitueix_incomplets(discs, nas, mtimes, informe)
-pap = os.path.join(nas, f'.Paperera duplicats {C.AVUI}')
+pap = os.path.join(tmp, f'Paperera duplicats {C.AVUI}')
 ids = {d['id']: d for d in discs}
 u = ids['652']
 comprova(os.path.isdir(os.path.join(pap, 'Grup U - 1999 - Disc U')) and not os.path.exists(os.path.join(nas, 'Grup U - 1999 - Disc U')),

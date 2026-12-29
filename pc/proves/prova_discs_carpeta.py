@@ -53,7 +53,7 @@ comprova(n == 1, f'una sola carpeta partida ({n})')
 comprova({'Royal Blood - Typhoons', 'Royal Blood - Royal Blood', 'Royal Blood - How Did We Get So Dark',
           'Royal Blood - Honeybrains'} <= ara, 'Royal Blood: una carpeta per disc')
 comprova(len(os.listdir(os.path.join(nas, 'Royal Blood - Typhoons'))) == 11, 'Typhoons: 11 arxius')
-comprova('Royal Blood' not in ara and any(x.startswith('.Paperera duplicats') for x in ara),
+comprova('Royal Blood' not in ara and any(x.startswith('Paperera duplicats') for x in os.listdir(tmp)),
          'la carpeta buida (amb la caràtula) és a la paperera de duplicats')
 comprova(len(os.listdir(os.path.join(nas, 'Royal Blood - 2014 - Royal Blood'))) == 10, 'la carpeta bona del 2014 no es toca')
 d = json.load(open(os.path.join(tmp, 'discs.json'), encoding='utf-8'))[0]
