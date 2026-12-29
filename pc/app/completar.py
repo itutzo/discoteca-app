@@ -1446,6 +1446,57 @@ def treu_carpetes_bessones(discs, arrel, mtimes, informe):
     return canvi
 
 
+RESTES = {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.m3u', '.m3u8', '.pls', '.txt', '.nfo', '.log', '.cue',
+          '.sfv', '.md5', '.url', '.ini', '.db', '.lnk', '.html', '.htm'}
+
+
+def treu_carpetes_buides(discs, arrel, mtimes, informe):
+    """29/12/2026 («BUFFALO SUMMER - SECOND SUN (2016)»: només Cover.jpg i Playlist.m3u, la resta d'una descàrrega;
+    el vigilant la veia com a nova cada vegada i sortia a l'informe per sempre). Una carpeta sense fitxa que no té
+    cap arxiu de música, només restes (imatges, llistes, textos) o res, i que fa una hora que no canvia, no és cap
+    disc: va a «.Paperera duplicats <data>» (mai s'esborra directament). Si hi ha qualsevol altre tipus d'arxiu
+    (vídeo, zip, un àudio d'un format que no coneixem), no es toca. Torna quantes n'ha mogut."""
+    de_fitxa = {d.get('carpeta') for d in discs}
+    ig = llegeix('ignorats.json', {'artistes': [], 'discos': []})
+    paperera = os.path.join(arrel, f'.Paperera duplicats {AVUI}')
+    ara = time.time()
+    canvi = 0
+    for c in list(mtimes):
+        if c.startswith('.') or c in de_fitxa or ara - mtimes[c] < 3600:
+            continue
+        ruta = os.path.join(arrel, c)
+        try:
+            exts, recent = set(), False
+            for root, _, files in os.walk(ruta):
+                recent = recent or ara - os.stat(root).st_mtime < 3600
+                exts |= {os.path.splitext(f)[1].lower() for f in files}
+        except OSError:
+            continue
+        if recent or exts - RESTES:
+            continue
+        desti = os.path.join(paperera, c)
+        try:
+            os.makedirs(paperera, exist_ok=True)
+            if os.path.exists(desti):
+                desti = f'{desti} ({int(time.time())})'
+            os.rename(ruta, desti)
+        except OSError as e:
+            log(f'  NAS: ara no puc moure la carpeta sense cançons «{c}» ({e}); s\'hi tornarà a provar')
+            continue
+        try:
+            with open(os.path.join(comu.DADES, f'duplicats_moguts_{AVUI}.txt'), 'a', encoding='utf-8') as r:
+                r.write(f'{datetime.datetime.now():%H:%M:%S}\tcarpeta sense cançons\t{c}\t-> {os.path.relpath(desti, arrel)}\n')
+        except OSError:
+            pass
+        mtimes.pop(c, None)
+        if c in ig.get('carpetes', []):
+            ig['carpetes'] = [x for x in ig['carpetes'] if x != c]
+            desa('ignorats.json', ig)
+        canvi += 1
+        log(f'  NAS: «{c}» no té cap cançó (només restes d\'una descàrrega): moguda a «.Paperera duplicats {AVUI}»')
+    return canvi
+
+
 def treu_carpetes_repetides(discs, arrel, mtimes, informe):
     """Norma de l'Ignasi (05/11/2026): tot el que està repetit al NAS va a «.Paperera duplicats <data>». Un disc
     copiat de nou quan ja hi era («1992 - Endino's Earthworm» al costat de «Jack Endino - 1992 - Endino's
@@ -1454,6 +1505,12 @@ def treu_carpetes_repetides(discs, arrel, mtimes, informe):
     més grossos per tema) i l'altra va a la paperera. No s'obre cap arxiu. Torna quants canvis ha fet."""
     ig = llegeix('ignorats.json', {'artistes': [], 'discos': []})
     ignorades = [c for c in ig.get('carpetes', []) if c in mtimes]
+    # 29/12/2026 («Circus Diablo»: el mateix disc baixat de nou amb més qualitat, sense fitxa ni ignorada, s'hi quedava
+    # per sempre): també les carpetes sense fitxa que fa 10 minuts que no canvien (la còpia ja ha acabat)
+    de_fitxa = {d.get('carpeta') for d in discs}
+    ara = time.time()
+    ignorades += [c for c in mtimes if c not in de_fitxa and c not in ignorades and not c.startswith('.')
+                  and N(c) not in VARIOS and ara - mtimes[c] > 600]
     if not ignorades:
         return 0
     per_temes, claus_fitxa = {}, {}
@@ -1710,6 +1767,16 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
                 # temes de la vella que no són a la nova: si són pocs (1, o com a molt el 20 %), els seus arxius passen
                 # a la carpeta nova (no es perd res); si són més, és un altre disc i no es toca (29/12/2026, Cracker
                 # «Kerosene Hat»: «Take Me Back To You» només a la vella)
+                # 29/12/2026 (Chesterfield Kings, dues fitxes de la mateixa edició de Discogs): la nova és la mateixa
+                # edició, ja comprovada sencera (cap cançó hi falta), i porta totes les que faltaven a la vella: els
+                # temes de la vella que no s'aparellen són els mateixos escrits diferent («Little White Lies» / «I
+                # Told Those Little White Lies», dos temes en un arxiu); la vella va sencera a la paperera
+                completa = (mateixa_ed and mateix_grup and falten and not x.get('falten') and x.get('falt_c') == c
+                            and x.get('falt_v') == FALT_VERSIO and len(millor) * 2 >= len(tb)
+                            and all(any(comu.tema_igual(t, f) for t in tx) for f in falten))
+                if completa:
+                    parelles.append((b, c, [arxius_t[cb][i] for i in sols] if arxius_t.get(cb) else []))
+                    continue
                 if len(sols) > max(1, len(tb) // 5) or arxius_t.get(cb) is None:
                     if len(sols) * 2 < len(tb):     # un altre disc del grup amb el mateix nom no fa soroll a l'informe
                         avisa(cb, c, f'Disc incomplet sense substituir: «{cb}» -> «{c}» (la vella té ' +
@@ -2042,6 +2109,10 @@ def formata_tots():
             canvi += treu_carpetes_bessones(discs, arrel, mtimes, informe)
         except Exception as e:
             log(f'  NAS: error buscant carpetes bessones {e!r}')
+        try:
+            canvi += treu_carpetes_buides(discs, arrel, mtimes, informe)
+        except Exception as e:
+            log(f'  NAS: error buscant carpetes sense cançons {e!r}')
         # guardià (22/11/2026): un disc copiat de nou quan ja hi era (dues carpetes amb els mateixos temes): una a la paperera
         try:
             canvi += treu_carpetes_repetides(discs, arrel, mtimes, informe)
@@ -6256,9 +6327,12 @@ def main():
                 unifica_estils()        # els estils dels discos nous, amb el mateix nom que els que ja hi ha
             except Exception as e:
                 log(f'Estils: error {e!r}')
-            # els discos nous ja tenen l'any: la carpeta passa a «Artista - Any - Títol» i els arxius, al format
+            # els discos nous ja tenen l'any: la carpeta passa a «Artista - Any - Títol» i els arxius, al format.
+            # 29/12/2026: si el vigilant o el botó no han completat cap disc, el guardià ja ha passat fa un moment
+            # i no es repeteix (es feia dues vegades seguides, 25 s cada una)
             try:
-                formata_tots()
+                if not (a.mode in ('nous', 'nas') and not fets):
+                    formata_tots()
             except Exception as e:
                 log(f'NAS: error posant el format als arxius {e!r}')
         if a.mode in ('nit', 'tot', 'perfil'):
