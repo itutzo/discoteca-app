@@ -220,6 +220,7 @@ fieldset.sups input{width:auto}
             <button class="btn ghost" type="button" data-run="duplicats">Busca i ajunta discos duplicats</button>
             <button class="btn ghost" type="button" data-run="perfil">Calcula la meva identitat musical</button>
             <button class="btn ghost" type="button" data-run="so">Escolta el so dels discos (una tanda)</button>
+            <a class="btn ghost local-only" id="amEnvia" href="#" title="Arrossega'm a la barra d'adreces d'interès del Chrome. Amb la pàgina d'un disc d'AllMusic oberta, prem-la i les dades passen a la fitxa.">Envia a la Discoteca</a>
             <button class="btn ghost local-only" type="button" id="mobilBtn">Obre-la al mòbil o la tauleta</button>
             <button class="btn ghost local-only" type="button" id="aturaBtn">Tanca la Discoteca</button>
           </div>
@@ -624,7 +625,7 @@ function renderSheet(){
     <span class="estat" id="estatFitxa" style="font-size:12px;margin-right:8px"></span><button class="btn" type="button" data-run="disc" data-id="${esc(d.id)}">Completa aquest disc</button>
     ${canWrite?'<button class="btn" type="button" data-edit>Edita</button>':''}</div>
   <div class="body">
-    ${resDisc && String(resDisc.id)===String(d.id) ? `<div class="notice" style="border-color:#3a7">${resDisc.nou.length ? 'Afegit ara: ' + esc(resDisc.nou.join(', ')) + '.' : 'Ara no s\'ha trobat res de nou.'}${resDisc.ff.length ? ' No ' + (resDisc.ff.length>1?'han':'ha') + ' respost: ' + esc(resDisc.ff.join(', ')) + ' (' + esc(resDisc.hora) + '); el programa ho tornarà a provar sol, no cal que hi tornis.' : (faltaDades(d).length ? ' Totes les fonts han respost i no tenen el que falta: es pot omplir amb «Edita».' : ' El disc és complet.')}</div>` : ''}
+    ${resDisc && String(resDisc.id)===String(d.id) ? `<div class="notice" style="border-color:#3a7">${resDisc.nou.length ? (resDisc.am ? 'Afegit d\'AllMusic: ' : 'Afegit ara: ') + esc(resDisc.nou.join(', ')) + '.' : (resDisc.am ? 'AllMusic no hi afegeix res de nou.' : 'Ara no s\'ha trobat res de nou.')}${resDisc.ff.length ? ' No ' + (resDisc.ff.length>1?'han':'ha') + ' respost: ' + esc(resDisc.ff.join(', ')) + ' (' + esc(resDisc.hora) + '); el programa ho tornarà a provar sol, no cal que hi tornis.' : (resDisc.am ? '' : resDisc.obert ? ' T\'he obert el disc a AllMusic: entra a la seva pàgina i prem «Envia a la Discoteca».' : faltaDades(d).length ? ' Totes les fonts han respost i no tenen el que falta: es pot omplir amb «Edita».' : ' El disc és complet.')}</div>` : ''}
     ${d.revisar?'<div class="notice">Completat automàticament: revisa-ho quan puguis. Si tot és correcte, prem «Edita» i «Desa» i aquest avís marxa.</div>':''}
     ${d.estat==='pendent'?'<div class="notice">Pendent de completar: el procés automàtic hi afegirà les dades que falten.</div>':''}
     ${(()=>{ const f = faltaDades(d); if(!f.length) return ''; const ff = (d.font_fallada||[]).join(', '); const quan = d.fall_proper ? `el ${esc(d.fall_proper.split('-').reverse().join('/'))}` : 'a la tasca diària (14:30)'; return ff ? `<div class="notice">Hi falta: ${esc(f.join(', '))}. L'última vegada no ${(d.font_fallada||[]).length>1?'han':'ha'} respost: ${esc(ff)}. El programa ho tornarà a provar sol ${quan}.</div>` : !d.proc ? `<div class="notice">Hi falta: ${esc(f.join(', '))}. Encara no s'ha repassat; es farà sol.</div>` : `<div class="notice">Hi falta: ${esc(f.join(', '))}. Les fonts han respost i no ho tenen; es pot omplir a mà amb «Edita».</div>`; })()}
@@ -1961,6 +1962,7 @@ async function start(){
   catch{ $('#stats').textContent = 'No s\'ha pogut carregar el catàleg. Obre-la amb «Obrir Discoteca».'; return; }
   $('#newBtn').hidden = false;
   pollEstat();
+  amRep();
 }
 /* ---------- Llista «Per mirar a AllMusic» (29/12/2026): AllMusic no deixa entrar programes; els discos marcats els consulta Claude al Chrome de l'Ignasi quan ell ho demana ---------- */
 document.addEventListener('click', async e => {
@@ -1974,8 +1976,76 @@ document.addEventListener('click', async e => {
     render(); renderSheet(); toast(d.am_mira ? 'Afegit a la llista d\'AllMusic' : 'Tret de la llista');
   }catch{ b.disabled = false; toast('No s\'ha pogut desar.'); }
 });
+/* ---------- AllMusic des del teu Chrome (29/12/2026) ----------
+   El programa no consulta mai AllMusic. Després de «Completa aquest disc», si encara hi falten dades, s'obre el disc
+   a AllMusic en una pestanya del Chrome; l'adreça d'interès «Envia a la Discoteca» llegeix la pàgina que tens oberta
+   i torna aquí amb les dades (#am=…), que només omplen camps buits. */
+const AM_ENVIA = String.raw`(function(){try{var q=function(s,e){return (e||document).querySelector(s)},t=function(e){return e?(e.innerText||e.textContent||'').replace(/\s+/g,' ').trim():''};if(!/(^|\.)allmusic\.com$/.test(location.hostname)||!q('#trackListing,.allmusicRating,#albumTitle')){alert("Obre primer la pàgina d'un disc a AllMusic.");return}var h=q('#albumTitle'),r=q('.allmusicRating'),m=r&&/ratingAllmusic(\d+)/.exec(r.className),o={v:1,u:location.href.split(/[?#]/)[0],t:(h?(h.innerText||'').trim().split('\n')[0]:'').trim(),a:t(q('#albumArtists')),n:m?+m[1]:0,e:[].map.call(document.querySelectorAll('.styles a'),t),tr:[]};[].forEach.call(document.querySelectorAll('#trackListing .disc'),function(d,i){[].forEach.call(d.querySelectorAll('.track'),function(k){o.tr.push([i+1,t(q('.trackNum',k)),t(q('.title a',k)||q('.title',k)),[].map.call(k.querySelectorAll('.composer a'),t).join(' / '),/\bpick\b/.test(k.className)?1:0])})});if(o.a&&o.t.length>o.a.length&&o.t.slice(-o.a.length)===o.a)o.t=o.t.slice(0,-o.a.length).trim();window.open('http://localhost:8800/#am='+encodeURIComponent(JSON.stringify(o)))}catch(e){alert('No he pogut llegir la pàgina: '+e)}})()`;
+const amFalta = d => { const v = String(d.clasamg ?? '').trim(); return !v || v === 'sin' || !d.estil || (d.temes || []).some(t => !t[2] && !SENSE_AUTOR.test(String(t[1] || ''))); };
+const amAvui = () => new Date().toISOString().slice(0, 10);
+async function amObre(d){
+  // un cop per disc i dia: obre la cerca del disc a AllMusic al Chrome (ho fa el servidor: una pestanya oberta des d'aquí la bloquejaria el navegador)
+  try{
+    if(!d || !amFalta(d) || d.am_vist === amAvui()) return;
+    localStorage.setItem('am-espera', JSON.stringify({id: d.id, t: Date.now()}));
+    const r = await api('/api/allmusic?id=' + encodeURIComponent(d.id), {method: 'POST'});
+    if(r && r.ok && resDisc && String(resDisc.id) === String(d.id)){ resDisc.obert = true; if(current && String(current.id) === String(d.id) && !editing) renderSheet(); }
+  }catch{}
+}
+function amDisc(o){
+  // el disc de la fitxa: el que s'acaba de completar o la fitxa oberta, si és aquest disc; si no, pel grup i el títol
+  const ka = new Set(claus(String(o.a || '').replace(/^(.*), (The)$/i, '$2 $1'))), kt = clauDisc(o.t);
+  const es = d => !!kt && clauDisc(d.titol) === kt && claus(String(artistes[d.artista] || '').replace(/^(.*), (The)$/i, '$2 $1')).some(k => ka.has(k));
+  let esp = null; try{ esp = JSON.parse(localStorage.getItem('am-espera') || 'null'); }catch{}
+  const primers = [esp && Date.now() - esp.t < 7200000 ? discs.find(x => String(x.id) === String(esp.id)) : null, current].filter(Boolean);
+  const c = primers.find(es); if(c) return c;
+  const tots = discs.filter(es);
+  return tots.length === 1 ? tots[0] : tots.find(d => d.am_mira) || (tots.length ? tots.find(amFalta) || tots[0] : null);
+}
+async function amRep(){
+  const m = /^#am=(.+)$/.exec(location.hash); if(!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  let o; try{ o = JSON.parse(decodeURIComponent(m[1])); }catch{ toast('No he pogut llegir les dades d\'AllMusic.'); return; }
+  if(!o || o.v !== 1 || !/^https:\/\/www\.allmusic\.com\/album\//.test(String(o.u || '')) || !Array.isArray(o.tr)){ toast('Això no és la pàgina d\'un disc d\'AllMusic.'); return; }
+  const tall = (x, n) => String(x ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, n);
+  const tr = o.tr.slice(0, 400).filter(Array.isArray).map(t => [parseInt(t[0]) || 1, tall(t[1], 4), tall(t[2], 200), tall(t[3], 300), t[4] ? 1 : 0]).filter(t => t[2]);
+  const d = amDisc(o);
+  if(!d){ toast(`No trobo «${tall(o.t, 60)}» de ${tall(o.a, 60)} a la Discoteca.`); return; }
+  // comprovació pels temes: la pàgina ha de ser d'aquest disc (la meitat dels temes de la fitxa, o de la pàgina, iguals)
+  const temes = (d.temes || []).map(t => t.slice()), lliure = tr.slice(), parella = new Map();
+  temes.forEach((t, i) => { const k = clauDisc(t[1] || ''); let j = lliure.findIndex(x => x && clauDisc(x[2]) === k); if(j < 0){ const s = temaSemblant(t[1] || '', lliure.filter(Boolean).map(x => [x[1], x[2]])); if(s) j = lliure.findIndex(x => x && x[2] === s[1]); } if(j >= 0){ parella.set(i, lliure[j]); lliure[j] = null; } });
+  if(temes.length && tr.length && parella.size < Math.min(temes.length, tr.length) / 2){ toast('Els temes d\'AllMusic no són els d\'aquesta fitxa: no he canviat res.'); openSheet(d.id); return; }
+  const rec = {...d}, nou = [];
+  const v = String(d.clasamg ?? '').trim(), n = parseInt(o.n);
+  if((!v || v === 'sin') && n >= 1 && n <= 9){ rec.clasamg = String((n + 1) / 2); nou.push('nota d\'AllMusic ' + rec.clasamg); }
+  if(!d.estil && Array.isArray(o.e) && o.e.length){
+    const meus = new Map(); for(const x of discs) if(x.estil) meus.set(kEstil(x.estil), x.estil);
+    const es = o.e.map(x => tall(x, 60)).filter(Boolean), bo = es.map(x => meus.get(kEstil(x))).find(Boolean) || es[0];
+    if(bo){ rec.estil = bo; nou.push('estil'); }
+  }
+  let nc = 0, ns = 0; const teEstrelles = temes.some(t => t[6]);
+  for(const [i, x] of parella){
+    const t = temes[i];
+    if(x[3] && !t[2]){ while(t.length < 3) t.push(''); t[2] = x[3]; nc++; }
+    if(x[4] && !teEstrelles){ while(t.length < 7) t.push(''); t[6] = 1; ns++; }
+  }
+  if(nc || ns) rec.temes = temes;
+  if(nc) nou.push(`compositors (${nc} ${nc === 1 ? 'tema' : 'temes'})`);
+  if(ns) nou.push(`${ns} ${ns === 1 ? 'tema destacat' : 'temes destacats'}`);
+  delete rec.am_mira; rec.am_vist = amAvui();
+  try{
+    await postJSON('/api/disc', {...rec, _base: d});
+    localStorage.removeItem('am-espera');
+    await load();
+    resDisc = {id: d.id, nou, ff: [], hora: new Date().toTimeString().slice(0, 5), am: 1};
+    openSheet(d.id);
+    if(!nou.length) toast('AllMusic no hi afegeix res de nou.');
+  }catch{ toast('No s\'ha pogut desar.'); }
+}
+addEventListener('hashchange', () => { if(discs.length) amRep(); });
+{ const a = document.getElementById('amEnvia'); if(a){ a.href = 'javascript:' + encodeURIComponent(AM_ENVIA); a.addEventListener('click', e => { e.preventDefault(); toast('Arrossega aquest botó a la barra d\'adreces d\'interès del Chrome.'); }); } }
 /* ---------- Completador ---------- */
-let wasRunning = false, lastLlest, resDisc = null, feinaDisc = false;
+let wasRunning = false, lastLlest, resDisc = null, feinaDisc = false, discDemanat = null;
 async function pollEstat(){
   try{
     const st = await api('/api/estat');
@@ -1984,7 +2054,7 @@ async function pollEstat(){
     if(st.en_marxa){ el.hidden = false; el.textContent = st.text || 'Treballant…'; wasRunning = true; }
     else { el.hidden = !st.text; el.textContent = st.text ? 'Últim: ' + st.text : ''; if(wasRunning){ wasRunning = false; await load(); if(!feinaDisc) toast('Completat'); feinaDisc = false; } }
     // «Completa aquest disc»: el disc es mostra quan és llest, sense esperar la feina general de després (29/12/2026)
-    if(st.llest && st.llest_t !== lastLlest){ const primer = lastLlest === undefined; lastLlest = st.llest_t; if(!primer){ if(st.llest_nou) resDisc = {id: st.llest, nou: st.llest_nou || [], ff: st.llest_ff || [], hora: String(st.llest_t || '').slice(11, 16)}; await load(); if(!(current && String(current.id) === String(st.llest))) toast('Disc completat'); } }
+    if(st.llest && st.llest_t !== lastLlest){ const primer = lastLlest === undefined; lastLlest = st.llest_t; if(!primer){ if(st.llest_nou) resDisc = {id: st.llest, nou: st.llest_nou || [], ff: st.llest_ff || [], hora: String(st.llest_t || '').slice(11, 16)}; await load(); if(!(current && String(current.id) === String(st.llest))) toast('Disc completat'); if(discDemanat != null && String(discDemanat) === String(st.llest)){ discDemanat = null; amObre(discs.find(x => String(x.id) === String(st.llest))); } } }
     else if(lastLlest === undefined) lastLlest = st.llest_t || null;
     document.querySelectorAll('[data-run]').forEach(b => b.disabled = b.dataset.run === 'disc' ? !!(st.propi ?? st.en_marxa) : !!st.en_marxa);
   }catch{}
@@ -1994,7 +2064,7 @@ async function run(mode, id){
   try{
     const r = await api('/api/completa?mode=' + mode + (id ? '&id=' + encodeURIComponent(id) : ''), {method:'POST'});
     if(!r.ok){ toast(r.motiu || 'Ja està treballant'); return; }
-    wasRunning = true; feinaDisc = mode === 'disc'; if(mode === 'disc'){ resDisc = null; const ef = $('#estatFitxa'); if(ef) ef.textContent = 'Començant…'; } else toast('Començat'); setTimeout(pollEstat, 1500);
+    wasRunning = true; feinaDisc = mode === 'disc'; if(mode === 'disc'){ resDisc = null; discDemanat = id; const ef = $('#estatFitxa'); if(ef) ef.textContent = 'Començant…'; } else toast('Començat'); setTimeout(pollEstat, 1500);
   }catch{ toast('No s\'ha pogut començar.'); }
 }
 const esLocal = ['localhost','127.0.0.1'].includes(location.hostname);

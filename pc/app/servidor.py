@@ -317,6 +317,17 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     log(f'Plex: error {e!r}')
                     return self._json({'ok': False, 'motiu': str(e)})
+            if p == '/api/allmusic':
+                # Obre al Chrome la cerca del disc a AllMusic (29/12/2026). El programa no hi fa cap consulta:
+                # només obre la pestanya, com l'enllaç «Obre'l a AllMusic» de la fitxa.
+                k = q.get('id', [''])[0]
+                d = next((x for x in llegeix('discs.json', []) if str(x.get('id')) == k), None)
+                if not d:
+                    return self._json({'ok': False})
+                nom = re.sub(r'^(.*), (The)$', r'\2 \1', llegeix('artistes.json', {}).get(str(d.get('artista')), ''), flags=re.I)
+                comu.obre_navegador('https://www.allmusic.com/search/albums/'
+                                    + urllib.parse.quote((nom + ' ' + (d.get('titol') or '')).strip(), safe=''))
+                return self._json({'ok': True})
             if p == '/api/completa':
                 if proces['p'] and proces['p'].poll() is None:
                     return self._json({'ok': False, 'motiu': 'Ja està treballant'})
