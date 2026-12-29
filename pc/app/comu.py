@@ -1190,7 +1190,7 @@ def temes_aparellats(meus, seus):
 CAMPS_PAGINA = {'id', 'artista', 'titol', 'any', 'barcode', 'catno', 'segell', 'edicio', 'classificacio', 'clasamg',
                 'genere', 'estil', 'qualitat', 'bitrate', 'usuari', 'data', 'notes', 'suport', 'temes', 'interprets',
                 'caratula', 'cv', 'estat', 'updatedAt', 'reintenta', 'proc', 'no_trobat', 'fonts', 'auto', 'carpeta',
-                'discogs_release', 'discogs_master', 'completat', 'caratules', 'megasearch', 'revisar', 'am_mira', 'am_vist'}
+                'discogs_release', 'discogs_master', 'completat', 'caratules', 'megasearch', 'revisar', 'am_mira', 'am_vist', 'am'}
 
 
 def conserva_interns(vell, nou):

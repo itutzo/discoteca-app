@@ -134,5 +134,45 @@ d = {'carpeta': 'gun1', 'titol': 'Igual', 'fonts': rg(9)}
 f = C.marca_falten(d, CD2V, T)
 comprova(not f and not d.get('falten_dub') and not d.get('extres_ed'), 'edició amb dos discos iguals (CD i DVD): no hi falta res')
 
+# 29/12/2026 14:10 (falsos avisos trobats: Mando Diao, HIM, Whiskeytown, Jack Bruce, Porno For Pyros; Pixies cert)
+# A) pista de vídeo d'un CD amb el mateix títol que una cançó
+CARPETA['vid'] = T
+MB[k(1)] = [T]
+d = {'carpeta': 'vid', 'titol': 'Disc', 'fonts': rg(1)}
+f = C.marca_falten(d, dg(T) + [{'n': 'Video', 'titol': 'Charlie Song'}], T + ['Charlie Song'])
+comprova(not f and not d.get('falten_dub') and not d.get('extres_ed'), 'Mando Diao / HIM: la pista «Video» amb el títol d\'una cançó no és cap cançó que falti')
+comprova(C.pistes_de_musica([{'n': '1', 'titol': 'A'}, {'n': 'DVD1', 'titol': 'A'}, {'n': 'Video 2', 'titol': 'B'}]) == [{'n': '1', 'titol': 'A'}], 'pistes de vídeo i DVD fora de la llista')
+# B) pista 0 repetida
+CARPETA['zero'] = T
+d = {'carpeta': 'zero', 'titol': 'Disc', 'fonts': rg(1)}
+f = C.marca_falten(d, [{'n': '0', 'titol': 'Bravo Song'}] + dg(T), T)
+comprova(not f and not d.get('extres_ed') and not d.get('falten_dub'), 'Whiskeytown: una pista 0 amb el títol d\'una altra no falta ni és cap extra')
+# C) arxiu del mateix número amb el títol semblant, i tros d'un medley dins del títol d'un arxiu
+JB = ['Never Tell Your Mother', 'Weird Of Hermiston', "Sam Enchanted Dick Medley Sam's Sack Rill's Thrills", 'Born To Be Blue', 'Hokkh Blues']
+CARPETA['jb'] = JB
+d = {'carpeta': 'jb', 'titol': 'Things We Like', 'fonts': {'Discogs': 'x'}}
+f = C.marca_falten(d, [{'n': 'A1', 'titol': JB[0]}, {'n': 'A2', 'titol': JB[1]}, {'n': 'A3.a', 'titol': "Sam's Sack"}, {'n': 'A3.b', 'titol': "Rill's Thrills"}, {'n': 'A4', 'titol': JB[3]}, {'n': 'B1', 'titol': 'Hckhh Blues'}])
+comprova(not f and not d.get('falten_dub') and not d.get('extres_ed'), 'Jack Bruce: «Hokkh Blues» és «Hckhh Blues» (mateix número) i el medley és un sol arxiu')
+CARPETA['pfp'] = ['A Little Sadness'] + T[1:7]
+d = {'carpeta': 'pfp', 'titol': 'Disc', 'fonts': {'Discogs': 'x'}}
+f = C.marca_falten(d, dg(['Sadness'] + T[1:]))
+comprova('Sadness' not in (d.get('falten_dub') or []) and (d.get('falten_dub') or []) == T[7:], 'Porno For Pyros: «A Little Sadness» és «Sadness»; els temes 8-10 sí que queden avisats (sense confirmar)')
+# no s'ha de perdre un avís cert: Pixies, falta l'arxiu 10
+PX = [f'Tema {x}' for x in ('Trompe', 'Planet', 'Alec', 'Sad Punk', 'Head On', 'U-Mass', 'Palace', 'Letter', 'Bird Dream', 'Space (I Believe In)', 'Subbacultcha', 'Distance', 'Lovely Day', 'Motorway', 'Navajo')]
+CARPETA['px'] = PX[:9] + PX[10:]
+C.temes_carpeta = lambda d, complets=False: ([[str(i + 1 + (i >= 9)), t, '', '', 0, 0] for i, t in enumerate(CARPETA[d['carpeta']])] if d['carpeta'] == 'px' else [[str(i + 1), t, '', '', 0, 0] for i, t in enumerate(CARPETA[d['carpeta']])])
+MB[k(4)] = [PX]
+d = {'carpeta': 'px', 'titol': 'Disc', 'fonts': rg(4)}
+f = C.marca_falten(d, dg(PX), PX)
+comprova(f == [PX[9]] and d.get('falt_f2') == 'MusicBrainz', 'Pixies: falta l\'arxiu 10 i l\'avís es manté (confirmat)')
+# AllMusic (llista enviada per l'Ignasi) com a segona font quan MusicBrainz no té el disc
+d = {'carpeta': 'px', 'titol': 'Disc', 'fonts': {'Discogs': 'x'}, 'am': {'t': PX}}
+f = C.marca_falten(d, dg(PX), PX)
+comprova(f == [PX[9]] and d.get('falt_f2') == 'AllMusic' and not d.get('falten_dub'), 'sense MusicBrainz, la llista d\'AllMusic enviada confirma el tema que falta')
+CARPETA['am2'] = T[:8]
+d = {'carpeta': 'am2', 'titol': 'Disc', 'fonts': {'Discogs': 'x'}, 'am': {'t': T[:8]}}
+f = C.marca_falten(d, dg(T))
+comprova(not f and not d.get('falten_dub') and len(d.get('extres_ed') or []) == 2, 'AllMusic diu que el disc té els 8 temes de la carpeta: no hi falta res')
+
 print('\n' + ('TOT OK' if not mal else f'{mal} MAL'))
 sys.exit(1 if mal else 0)
