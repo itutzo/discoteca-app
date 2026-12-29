@@ -5723,7 +5723,7 @@ def revisa_caratules_girades(n=100, id_disc=None):
                 rel = DG.release(d['discogs_release']) or {}
                 b = tria_caratula(rel.get('caratules') or [rel.get('caratula')], rel.get('master_id'))[0]
             if not b and nom_art and d.get('titol') and not cancons_soltes(nom_art, d.get('titol', '')):
-                x = {'id': d['id'] + '.ap', 'fonts': d.get('fonts'), 'any': d.get('any'), 'temes': d.get('temes')}
+                x = {'id': str(d['id']) + '.ap', 'fonts': d.get('fonts'), 'any': d.get('any'), 'temes': d.get('temes')}
                 if caratula_apple(x, nom_art, d.get('titol', ''), comprova=False):
                     cami = os.path.join(comu.CARATULES, f"{x['id']}.jpg")
                     with open(cami, 'rb') as f:
