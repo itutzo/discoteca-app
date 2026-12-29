@@ -117,6 +117,12 @@ comprova(ys['r1']['any'] == '2003' and 'any_abans' not in ys['r1'] and 'any' not
          f"any canviat amb una sola font: torna el d'abans (2003): {ys['r1']['any']}")
 comprova(ys['r2']['any'] == '1990' and ys['r2'].get('any_abans') == '1998', 'any canviat amb dues fonts que coincideixen: es queda')
 comprova(ys['r3']['any'] == '1987', 'any que has tocat tu després: no es toca')
+fonts._mb = mb_caigut
+comu.desa('discs.json', [{'id': 'r4', 'artista': 'a1', 'titol': 'MB Caigut', 'any': '1990', 'any_abans': '1998', 'any_ok': '1990', 'auto': ['any'], 'any_v': 1, 'discogs_release': 1, 'fonts': dict(mb('1'), Discogs='x')}])
+C.revisa_anys(50)
+r4 = comu.llegeix('discs.json', [])[0]
+comprova(r4['any'] == '1990' and r4.get('any_abans') == '1998' and r4.get('any_v') == 1, 'MusicBrainz no respon: un any ja canviat no es torna enrere; es mirarà quan respongui')
+fonts._mb = lambda p, **k: MB.get(p)
 comprova('tornat' in open(os.path.join(tmp, 'anys_corregits.txt'), encoding='utf-8').read(), 'anys_corregits.txt apunta el retorn')
 comu.desa('discs.json', list(ds.values()))
 

@@ -5532,6 +5532,8 @@ def revisa_anys(n=200, id_=None):
                 and str(d.get('any_abans') or '') != str(d.get('any') or '') and comu.any_valid(str(d.get('any_abans') or '')[:4]):
             e2, n2 = decideix_any(d['any_abans'], vots)
             if not (e2 == 'canvia' and n2 == str(d.get('any'))[:4]):
+                if sense_mb:
+                    continue        # MusicBrainz no respon: no es pot jutjar; es mirarà quan respongui (no es torna res)
                 estat, nou = 'torna', str(d['any_abans'])
         resultat[d['id']] = (d.get('any'), clau_fonts_any(d), vots, sense_mb, estat, nou)
     canviats = dubtes = 0
