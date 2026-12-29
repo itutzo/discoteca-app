@@ -1483,10 +1483,26 @@ def afegeix_temes_nous(b, ruta):
     if len(nets) != len(nous):
         return
     meus = [t[1] for t in b['temes'] if len(t) > 1]
-    ap = comu.aparella_temes(nets, meus)
+    ap = dict(comu.aparella_temes(nets, meus))
+    # «Le Roi» (fitxa) = «Roi» (carpeta nova): l'article del principi no compta
+    _a = lambda t: NT(re.sub(r"^\s*(?:the|an?|le|la|les|l'|el|els|los|las|lo|il|der|die|das)\s+", '', t or '', flags=re.I) or t)
+    for i in range(len(nets)):
+        if i not in ap:
+            for j in range(len(meus)):
+                if j not in ap.values() and _a(nets[i]) and _a(nets[i]) == _a(meus[j]):
+                    ap[i] = j
+                    break
     afegir = [[nous[i][0], majuscules(nets[i]), '', nous[i][3] if len(nous[i]) > 3 else '', 0, 0, 0] for i in range(len(nous))
               if i not in ap and not tema_de_farciment(nets[i])]
-    if not afegir:
+    # «vull que tot el disc sigui el que hi ha a cada carpeta» (Ignasi, 29/12/2026): els temes de la fitxa que no són
+    # a la carpeta nova (pocs: 1, o com a molt el 20 %) surten de la llista; es guarden sencers (★, compositor) a
+    # `temes_vella` per si tornen (Redhead «Ursula Major, Ursula Minor», Kerosene Hat «Take Me Back To You»)
+    usats = set(ap.values())
+    fora = [j for j in range(len(meus)) if j not in usats and not tema_de_farciment(meus[j])]
+    if fora and len(fora) <= max(1, len(meus) // 5) and len(meus) == len(b['temes']):
+        b['temes_vella'] = (b.get('temes_vella') or []) + [b['temes'][j] for j in fora]
+        b['temes'] = [t for j, t in enumerate(b['temes']) if j not in fora]
+    elif not afegir:
         return
     b['temes'] = b['temes'] + afegir
     try:

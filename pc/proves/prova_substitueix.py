@@ -146,6 +146,9 @@ comprova(C.tema_de_farciment('[No Song]') and C.tema_de_farciment('(no audio)') 
 comprova(os.path.isdir(os.path.join(nas, 'Grup F - 2002 - Disc F')) and 'f2' in ids, 'Disc F: un recopilatori del grup no substitueix el disc')
 comprova(os.path.isdir(os.path.join(nas, 'Grup G - 2003 - Disc G')) and os.path.isdir(os.path.join(nas, 'Disc G (copia)')),
          'Disc G: una còpia igual de petita no és la descàrrega nova (no es toca aquí)')
+comprova(not any('Bonus Rarity' in str(t[1]) for t in ids['e1']['temes']) and len(ids['e1']['temes']) == 10
+         and any('Bonus Rarity' in str(t[1]) for t in ids['e1'].get('temes_vella', [])),
+         'Disc E: el tema que no és a la carpeta nova surt de la fitxa i es guarda a temes_vella')
 comprova(n == 7, f'set canvis ({n})')
 reg = open(os.path.join(tmp, f'duplicats_moguts_{C.AVUI}.txt'), encoding='utf-8').read()
 comprova(reg.count('disc incomplet substituït') == 7, 'registre a duplicats_moguts_<data>.txt')
