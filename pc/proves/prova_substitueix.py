@@ -126,15 +126,15 @@ comprova('Disc U (1999) [FLAC]' not in C.llegeix('ignorats.json', {}).get('carpe
 comprova(os.path.isdir(os.path.join(pap, 'Grup D - 2005 - Disc D')) and 'nasd2' not in ids and ids['d1']['carpeta'] == 'Grup D - Disc D'
          and ids['d1'].get('notes') == 'meva' and len(ids['d1']['temes']) == 10, 'Disc D (mateixa edició de Discogs): una sola fitxa, amb les teves notes, a la carpeta nova')
 comprova(os.path.isdir(os.path.join(pap, 'Grup E - 2001 - Disc E')) and ids['e1']['carpeta'] == 'Disc E (2001)'
-         and any('Bonus Rarity' in x for x in os.listdir(os.path.join(nas, 'Disc E (2001)'))),
-         'Disc E: el tema que només era a la vella passa a la nova; la vella, a la paperera')
+         and len(os.listdir(os.path.join(nas, 'Disc E (2001)'))) == 10 and any('Bonus Rarity' in x for x in informe),
+         'Disc E: el tema que només era a la vella NO passa a la nova (cap barreja); es queda a la paperera i l\'informe ho diu')
 comprova(ids['b1']['carpeta'] == 'grup b - disc b' and len(os.listdir(os.path.join(nas, 'grup b - disc b'))) == 7,
          'The Bones: mateix número i títol semblant («Not Another Lovesong» / «not a lovesong»): no queda repetit')
 comprova(os.path.isdir(os.path.join(pap, 'Breeders, The - 1993 - Last Splash')) and ids['ls']['carpeta'] == 'Last Splash'
          and len(os.listdir(os.path.join(nas, 'Last Splash'))) == 7, 'Last Splash: «Le Roi» = «Roi», «Do You Love Me Now-» = «Do You Love Me Now»; la vella a la paperera, cap tema repetit')
 comprova(ids['kh']['carpeta'] == 'Kerosene Hat (1993)' and 'nask' not in ids and ids['kh'].get('classificacio') == '8'
-         and '89 - Take Me Back To You.mp3' in os.listdir(os.path.join(nas, 'Kerosene Hat (1993)')),
-         'Kerosene Hat: els silencis no compten; «Take Me Back To You» (88) passa a la nova amb el número 89 (la 88 ja hi era); una sola fitxa')
+         and not any('Take Me Back' in x for x in os.listdir(os.path.join(nas, 'Kerosene Hat (1993)'))),
+         'Kerosene Hat: els silencis no compten; «Take Me Back To You» no passa a la nova (cap barreja); una sola fitxa')
 comprova(ids['am']['carpeta'] == 'Arctic Monkeys - 2005 - Whatever' and len(os.listdir(os.path.join(nas, 'Arctic Monkeys - 2005 - Whatever'))) == 11,
          'Arctic Monkeys: l\'arxiu vell sense títol no passa a la nova (no queden dos «10»)')
 comprova(os.path.isdir(os.path.join(nas, 'Grup H - 2004 - Disc H')) and any('Rare One' in x for x in informe),
@@ -146,6 +146,9 @@ comprova(C.tema_de_farciment('[No Song]') and C.tema_de_farciment('(no audio)') 
 comprova(os.path.isdir(os.path.join(nas, 'Grup F - 2002 - Disc F')) and 'f2' in ids, 'Disc F: un recopilatori del grup no substitueix el disc')
 comprova(os.path.isdir(os.path.join(nas, 'Grup G - 2003 - Disc G')) and os.path.isdir(os.path.join(nas, 'Disc G (copia)')),
          'Disc G: una còpia igual de petita no és la descàrrega nova (no es toca aquí)')
+comprova(not any('Bonus Rarity' in str(t[1]) for t in ids['e1']['temes']) and len(ids['e1']['temes']) == 10
+         and any('Bonus Rarity' in str(t[1]) for t in ids['e1'].get('temes_vella', [])),
+         'Disc E: el tema que no és a la carpeta nova surt de la fitxa i es guarda a temes_vella')
 comprova(n == 7, f'set canvis ({n})')
 reg = open(os.path.join(tmp, f'duplicats_moguts_{C.AVUI}.txt'), encoding='utf-8').read()
 comprova(reg.count('disc incomplet substituït') == 7, 'registre a duplicats_moguts_<data>.txt')
