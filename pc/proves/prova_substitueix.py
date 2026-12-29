@@ -148,6 +148,6 @@ comprova(os.path.isdir(os.path.join(nas, 'Grup G - 2003 - Disc G')) and os.path.
          'Disc G: una còpia igual de petita no és la descàrrega nova (no es toca aquí)')
 comprova(n == 7, f'set canvis ({n})')
 reg = open(os.path.join(tmp, f'duplicats_moguts_{C.AVUI}.txt'), encoding='utf-8').read()
-comprova(reg.count('disc incomplet substituït') == 6, 'registre a duplicats_moguts_<data>.txt')
+comprova(reg.count('disc incomplet substituït') == 7, 'registre a duplicats_moguts_<data>.txt')
 print('\n' + ('TOT OK' if not mal else f'{mal} MAL'))
 sys.exit(1 if mal else 0)
