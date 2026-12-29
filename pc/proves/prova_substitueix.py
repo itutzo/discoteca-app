@@ -55,17 +55,34 @@ carpeta('Disc U (1999) [FLAC]', ['%02d - %s.flac' % (i + 1, t) for i, t in enume
 # 2) fitxa vella 5 de 10; la nova té fitxa pròpia, la mateixa edició de Discogs
 carpeta('Grup D - 2005 - Disc D', ['Grup D - Disc D - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:5])])
 carpeta('Grup D - Disc D', ['Grup D - Disc D - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10)])
-# 3) la nova no porta un tema de la vella: no es toca
-carpeta('Grup E - 2001 - Disc E', ['Grup E - Disc E - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:6] + ['Bonus Rarity'])])
+# 3) la nova no porta un tema de la vella (1 de 7): l'arxiu passa a la nova i la vella a la paperera
+carpeta('Grup E - 2001 - Disc E', ['Grup E - Disc E - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:6])] + ['Grup E - Disc E - 11 - Bonus Rarity.mp3'])
 carpeta('Disc E (2001)', ['%02d %s.mp3' % (i + 1, t) for i, t in enumerate(T10)])
+# 3b) The Bones: «03 - Not Another Lovesong» a la vella i «03 - not a lovesong» a la nova: el mateix tema, no hi passa
+carpeta('Grup B - 2004 - Disc B', ['Grup B - Disc B - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(['Alpha Song', 'Bravo Song', 'Not Another Lovesong', 'Delta Song', 'Echo Song'])])
+carpeta('grup b - disc b', ['%02d - %s.mp3' % (i + 1, t) for i, t in enumerate(['alpha song', 'bravo song', 'not a lovesong', 'delta song', 'echo song', 'foxtrot song', 'golf song'])])
 # 4) un altre disc del grup amb tots els temes (un recopilatori) però sense els que falten: no es toca
 carpeta('Grup F - 2002 - Disc F', ['Grup F - Disc F - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:4])])
 carpeta('Grup F - 2010 - Best Of', ['Grup F - Best Of - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:4] + ['Zulu', 'Yankee', 'Xray'])])
 # 5) una còpia igual de petita: no és la descàrrega nova
+# 6) «Le Roi» a la vella i «Roi» a la nova, arxius sense número; 7) CD amb pistes de silenci i un tema només a la vella
+carpeta('Breeders, The - 1993 - Last Splash', ['The Breeders - Last Splash - %02d - %s.mp3' % (i + 1, t) for i, t in
+                                                enumerate(['New Year', 'Cannonball', 'Invisible Man', 'No Aloha', 'Le Roi', 'Do You Love Me Now'])])
+carpeta('Last Splash', ['%s.mp3' % t for t in ['New Year', 'Cannonball', 'Invisible Man', 'No Aloha', 'Roi', 'Do You Love Me Now-', 'Roi (Reprise)']])
+carpeta('Cracker - 1993 - Kerosene Hat', ['Cracker - Kerosene Hat - %02d - %s.mp3' % (i + 1, t) for i, t in
+                                          enumerate(['Low', 'Movie Star', 'Get Off This', 'Kerosene Hat', 'Sweet Potato'])] + ['Cracker - Kerosene Hat - 88 - Take Me Back To You.mp3'])
+carpeta('Kerosene Hat (1993)', ['%02d - %s.mp3' % (i + 1, t) for i, t in enumerate(['Low', 'Movie Star', 'Get Off This', 'Kerosene Hat', 'Sweet Potato'] + ['[silence]'] * 8 + ['[Euro-Trash Girl]'])]
+        + ['88 - [I Ride My Bike].mp3'])
+# 9) Arctic Monkeys: un arxiu vell sense títol («10 - -.mp3») no passa a la nova
+carpeta('Arctic Monkeys - 2006 - Whatever', ['Arctic Monkeys - Whatever - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:9])] + ['10 - -.mp3'])
+carpeta('Arctic Monkeys - 2005 - Whatever', ['%02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10 + ['Kilo Song'])])
+# 8) en falten 2 de 6 a la nova: no es toca i va a l'informe
+carpeta('Grup H - 2004 - Disc H', ['Grup H - Disc H - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:4] + ['Rare One', 'Rare Two'])])
+carpeta('Disc H (2004)', ['%02d %s.mp3' % (i + 1, t) for i, t in enumerate(T10)])
 carpeta('Grup G - 2003 - Disc G', ['Grup G - Disc G - %02d - %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:6])])
 carpeta('Disc G (copia)', ['%02d %s.mp3' % (i + 1, t) for i, t in enumerate(T10[:6])])
-C.desa('artistes.json', {'1': 'Grup U', '2': 'Grup D', '3': 'Grup E', '4': 'Grup F', '5': 'Grup G'})
-C.desa('ignorats.json', {'artistes': [], 'discos': [], 'carpetes': ['Disc U (1999) [FLAC]']})
+C.desa('artistes.json', {'1': 'Grup U', '2': 'Grup D', '3': 'Grup E', '4': 'Grup F', '5': 'Grup G', '6': 'Breeders, The', '7': 'Cracker', '8': 'Grup H', '9': 'Arctic Monkeys', '10': 'Grup B'})
+C.desa('ignorats.json', {'artistes': [], 'discos': [], 'carpetes': ['Disc U (1999) [FLAC]', 'Last Splash']})
 discs = [
     {'id': '652', 'artista': '1', 'titol': 'Disc U', 'carpeta': 'Grup U - 1999 - Disc U', 'fonts': f, 'temes': T('Grup U - 1999 - Disc U'),
      'falten': ['Bravo Song', 'Echo Song', 'India Song'], 'classificacio': '8.5', 'suport': 'mp3, cd', 'auto': ['temes', 'bitrate', 'suport'],
@@ -74,11 +91,23 @@ discs = [
      'temes': T('Grup D - 2005 - Disc D'), 'notes': 'meva'},
     {'id': 'nasd2', 'artista': '2', 'titol': 'Disc D', 'carpeta': 'Grup D - Disc D', 'fonts': {'Discogs': 'https://www.discogs.com/release/222'},
      'temes': T('Grup D - Disc D'), 'estat': 'pendent'},
+    {'id': 'b1', 'artista': '10', 'titol': 'Disc B', 'carpeta': 'Grup B - 2004 - Disc B', 'fonts': f, 'temes': T('Grup B - 2004 - Disc B'),
+     'falten': ['Foxtrot Song', 'Golf Song']},
     {'id': 'e1', 'artista': '3', 'titol': 'Disc E', 'carpeta': 'Grup E - 2001 - Disc E', 'fonts': f, 'temes': T('Grup E - 2001 - Disc E'),
      'falten': T10[6:]},
     {'id': 'f1', 'artista': '4', 'titol': 'Disc F', 'carpeta': 'Grup F - 2002 - Disc F', 'fonts': f, 'temes': T('Grup F - 2002 - Disc F'),
      'falten': T10[4:]},
     {'id': 'f2', 'artista': '4', 'titol': 'Best Of', 'carpeta': 'Grup F - 2010 - Best Of', 'fonts': {'Discogs': 'x'}, 'temes': T('Grup F - 2010 - Best Of')},
+    {'id': 'ls', 'artista': '6', 'titol': 'Last Splash', 'carpeta': 'Breeders, The - 1993 - Last Splash', 'fonts': f,
+     'temes': T('Breeders, The - 1993 - Last Splash'), 'falten': ['Roi', 'Roi (Reprise)'], 'classificacio': '9'},
+    {'id': 'kh', 'artista': '7', 'titol': 'Kerosene Hat', 'carpeta': 'Cracker - 1993 - Kerosene Hat', 'fonts': {'Discogs': 'https://www.discogs.com/release/1957934'},
+     'temes': T('Cracker - 1993 - Kerosene Hat'), 'falten': ['[No Song]', '(no audio)'], 'classificacio': '8'},
+    {'id': 'nask', 'artista': '7', 'titol': 'Kerosene Hat', 'carpeta': 'Kerosene Hat (1993)', 'temes': T('Kerosene Hat (1993)'),
+     'fonts': {'Discogs': 'https://www.discogs.com/release/13997874'}},
+    {'id': 'am', 'artista': '9', 'titol': 'Whatever', 'carpeta': 'Arctic Monkeys - 2006 - Whatever', 'fonts': f,
+     'temes': T('Arctic Monkeys - 2006 - Whatever'), 'falten': ['Juliet Song', 'Kilo Song']},
+    {'id': 'h1', 'artista': '8', 'titol': 'Disc H', 'carpeta': 'Grup H - 2004 - Disc H', 'fonts': f, 'temes': T('Grup H - 2004 - Disc H'),
+     'falten': T10[4:]},
     {'id': 'g1', 'artista': '5', 'titol': 'Disc G', 'carpeta': 'Grup G - 2003 - Disc G', 'fonts': f, 'temes': T('Grup G - 2003 - Disc G'),
      'falten': T10[6:]},
 ]
@@ -95,14 +124,30 @@ comprova(u['carpeta'] == 'Disc U (1999) [FLAC]' and u.get('classificacio') == '8
          'Disc U: la fitxa vella (nota i CD) passa a la carpeta nova; temes, bitrate i cançons que falten es tornen a calcular')
 comprova('Disc U (1999) [FLAC]' not in C.llegeix('ignorats.json', {}).get('carpetes', []), 'Disc U: la carpeta nova ja no és ignorada')
 comprova(os.path.isdir(os.path.join(pap, 'Grup D - 2005 - Disc D')) and 'nasd2' not in ids and ids['d1']['carpeta'] == 'Grup D - Disc D'
-         and ids['d1'].get('notes') == 'meva', 'Disc D (mateixa edició de Discogs): una sola fitxa, amb les teves notes, a la carpeta nova')
-comprova(os.path.isdir(os.path.join(nas, 'Grup E - 2001 - Disc E')) and ids['e1']['carpeta'] == 'Grup E - 2001 - Disc E',
-         'Disc E: la vella té un tema que la nova no té: no es toca')
+         and ids['d1'].get('notes') == 'meva' and len(ids['d1']['temes']) == 10, 'Disc D (mateixa edició de Discogs): una sola fitxa, amb les teves notes, a la carpeta nova')
+comprova(os.path.isdir(os.path.join(pap, 'Grup E - 2001 - Disc E')) and ids['e1']['carpeta'] == 'Disc E (2001)'
+         and any('Bonus Rarity' in x for x in os.listdir(os.path.join(nas, 'Disc E (2001)'))),
+         'Disc E: el tema que només era a la vella passa a la nova; la vella, a la paperera')
+comprova(ids['b1']['carpeta'] == 'grup b - disc b' and len(os.listdir(os.path.join(nas, 'grup b - disc b'))) == 7,
+         'The Bones: mateix número i títol semblant («Not Another Lovesong» / «not a lovesong»): no queda repetit')
+comprova(os.path.isdir(os.path.join(pap, 'Breeders, The - 1993 - Last Splash')) and ids['ls']['carpeta'] == 'Last Splash'
+         and len(os.listdir(os.path.join(nas, 'Last Splash'))) == 7, 'Last Splash: «Le Roi» = «Roi», «Do You Love Me Now-» = «Do You Love Me Now»; la vella a la paperera, cap tema repetit')
+comprova(ids['kh']['carpeta'] == 'Kerosene Hat (1993)' and 'nask' not in ids and ids['kh'].get('classificacio') == '8'
+         and '89 - Take Me Back To You.mp3' in os.listdir(os.path.join(nas, 'Kerosene Hat (1993)')),
+         'Kerosene Hat: els silencis no compten; «Take Me Back To You» (88) passa a la nova amb el número 89 (la 88 ja hi era); una sola fitxa')
+comprova(ids['am']['carpeta'] == 'Arctic Monkeys - 2005 - Whatever' and len(os.listdir(os.path.join(nas, 'Arctic Monkeys - 2005 - Whatever'))) == 11,
+         'Arctic Monkeys: l\'arxiu vell sense títol no passa a la nova (no queden dos «10»)')
+comprova(os.path.isdir(os.path.join(nas, 'Grup H - 2004 - Disc H')) and any('Rare One' in x for x in informe),
+         'Disc H: en falten 2 de 6 a la nova: no es toca i l\'informe diu quins')
+dg = {'temes': [{'titol': t} for t in ['Low', 'Movie Star', 'Get Off This', 'Kerosene Hat'] + ['(no audio)'] * 80 + ['Euro-Trash Girl']]}
+comprova(C.dg_encaixa(dg, [t[1] for t in T('Kerosene Hat (1993)')]), 'Kerosene Hat: Discogs encaixa sense comptar els silencis')
+comprova(C.tema_de_farciment('[No Song]') and C.tema_de_farciment('(no audio)') and C.tema_de_farciment('[silence]')
+         and not C.tema_de_farciment('No Song For You'), 'silencis de Discogs i de la carpeta')
 comprova(os.path.isdir(os.path.join(nas, 'Grup F - 2002 - Disc F')) and 'f2' in ids, 'Disc F: un recopilatori del grup no substitueix el disc')
 comprova(os.path.isdir(os.path.join(nas, 'Grup G - 2003 - Disc G')) and os.path.isdir(os.path.join(nas, 'Disc G (copia)')),
          'Disc G: una còpia igual de petita no és la descàrrega nova (no es toca aquí)')
-comprova(n == 2, f'dos canvis ({n})')
+comprova(n == 7, f'set canvis ({n})')
 reg = open(os.path.join(tmp, f'duplicats_moguts_{C.AVUI}.txt'), encoding='utf-8').read()
-comprova(reg.count('disc incomplet substituït') == 2, 'registre a duplicats_moguts_<data>.txt')
+comprova(reg.count('disc incomplet substituït') == 7, 'registre a duplicats_moguts_<data>.txt')
 print('\n' + ('TOT OK' if not mal else f'{mal} MAL'))
 sys.exit(1 if mal else 0)
