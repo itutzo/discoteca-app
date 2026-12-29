@@ -93,7 +93,8 @@ discs = [
      'temes': T('Grup D - Disc D'), 'estat': 'pendent'},
     {'id': 'b1', 'artista': '10', 'titol': 'Disc B', 'carpeta': 'Grup B - 2004 - Disc B', 'fonts': f, 'temes': T('Grup B - 2004 - Disc B'),
      'falten': ['Foxtrot Song', 'Golf Song']},
-    {'id': 'e1', 'artista': '3', 'titol': 'Disc E', 'carpeta': 'Grup E - 2001 - Disc E', 'fonts': f, 'temes': T('Grup E - 2001 - Disc E'),
+    {'id': 'e1', 'artista': '3', 'titol': 'Disc E', 'carpeta': 'Grup E - 2001 - Disc E', 'fonts': f,
+     'temes': [t[:6] + [1 if 'Bonus' in t[1] else 0] for t in T('Grup E - 2001 - Disc E')[:6]] + [['07', 'Bonus Rarity', '', '', 0, 0, 1]],
      'falten': T10[6:]},
     {'id': 'f1', 'artista': '4', 'titol': 'Disc F', 'carpeta': 'Grup F - 2002 - Disc F', 'fonts': f, 'temes': T('Grup F - 2002 - Disc F'),
      'falten': T10[4:]},
@@ -149,6 +150,7 @@ comprova(os.path.isdir(os.path.join(nas, 'Grup G - 2003 - Disc G')) and os.path.
 comprova(not any('Bonus Rarity' in str(t[1]) for t in ids['e1']['temes']) and len(ids['e1']['temes']) == 10
          and any('Bonus Rarity' in str(t[1]) for t in ids['e1'].get('temes_vella', [])),
          'Disc E: el tema que no és a la carpeta nova surt de la fitxa i es guarda a temes_vella')
+comprova(any(str(t[0]).lstrip('0') == '7' and len(t) > 6 and t[6] == 1 for t in ids['e1']['temes']), 'Disc E: l\'estrella del tema tret es queda a la pista 7')
 comprova(n == 7, f'set canvis ({n})')
 reg = open(os.path.join(tmp, f'duplicats_moguts_{C.AVUI}.txt'), encoding='utf-8').read()
 comprova(reg.count('disc incomplet substituït') == 7, 'registre a duplicats_moguts_<data>.txt')
