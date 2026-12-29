@@ -8,6 +8,8 @@ REAL = r'C:\Users\Usuario\Dropbox\Personal\Discoteca\dades'
 tmp = tempfile.mkdtemp(prefix='formata_')
 for f in ('discs.json', 'artistes.json', 'ignorats.json', 'migracions.json'):
     shutil.copy2(os.path.join(REAL, f), os.path.join(tmp, f))
+if os.path.exists(os.path.join(REAL, 'anys_corregits.txt')):      # el guardià hi llegeix els anys tornats (29/12/2026)
+    shutil.copy2(os.path.join(REAL, 'anys_corregits.txt'), os.path.join(tmp, 'anys_corregits.txt'))
 comu.DADES, comu.CARATULES, comu.COPIES, comu.REGISTRE = tmp, tmp, os.path.join(tmp, 'c'), os.path.join(tmp, 'r.txt')
 os.makedirs(comu.COPIES)
 comu.nas_connectat = lambda *a, **k: True

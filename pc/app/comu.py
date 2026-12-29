@@ -785,6 +785,9 @@ _ANY_ENTRE = re.compile(r'\s*[\(\[]\s*((?:19|20)\d{2})\s*[\)\]]\s*')
 _GRUP_SOROLL = re.compile(r'\s*[\(\[][^\(\)\[\]]*\b(?:' + _FORMAT + r'|' + SOROLL + r')\b[^\(\)\[\]]*[\)\]]\s*', re.I)
 
 
+_TIPUS_DISC = re.compile(r'\s*[\(\[]\s*(?:full[ -]?album|studio album|album|àlbum|álbum|lp|ep|single|cd)\s*[\)\]]\s*$', re.I)
+
+
 def nom_net(s, artista=False, the_davant=False):
     """Un nom d'artista o de disc tal com ve d'una carpeta, sense el soroll: guions baixos, anys entre claudàtors o
     parèntesis («[1978]», «(2020)»), etiquetes de format o de bitrate al final o entre claudàtors («FLAC», «320»,
@@ -799,6 +802,10 @@ def nom_net(s, artista=False, the_davant=False):
         t = (t[:m.start()] + ' ' + t[m.end():]).strip()
         m = _ANY_ENTRE.search(t)
     t = _GRUP_SOROLL.sub(' ', t)
+    # «Welcome to the Cruel World (1994) [Album]»: l'etiqueta del tipus de disc entre claudàtors o parèntesis, quan és
+    # tot el que hi ha a dins, no és del títol (29/12/2026; «[The White Album]» es queda)
+    if not artista:
+        t = _TIPUS_DISC.sub(' ', t)
     t = re.sub(r'\s+', ' ', t).strip(' -–—.')
     while True:
         m = _FORMAT_FINAL.search(t)
@@ -1557,4 +1564,7 @@ _CONFLICTE_COLA = re.compile(r'_[A-Za-z0-9][\w.-]*?_[^_]*?_(?:Case)?Conflict\w*$
 
 def sense_conflicte(nom):
     """El nom d'un arxiu sense la cua de còpia de conflicte del Synology Drive."""
-    return _CONFLICTE_COLA.sub('', nom or '').rstrip(' _-')
+    # només si porta la cua: un nom acabat en «_» («What Now_», el «?» que Windows no deixa posar) no és cap còpia
+    # de conflicte (29/12/2026: aquests arxius sortien per sempre com a «sense format»)
+    net = _CONFLICTE_COLA.sub('', nom or '')
+    return net.rstrip(' _-') if net != (nom or '') else net

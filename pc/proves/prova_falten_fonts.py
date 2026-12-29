@@ -70,5 +70,27 @@ comprova(not f and d.get('falten_dub') == T[7:] and not d.get('falt_v'), 'MusicB
 CARPETA['c6'] = T
 d = {'carpeta': 'c6', 'titol': 'Disc', 'fonts': rg(5)}
 comprova(not C.marca_falten(d, dg(T)) and not d.get('falten_dub'), 'carpeta sencera: no es consulta res')
+# 7) fitxa sense enllaç a MusicBrainz (Access): el disc es busca per artista i títol i confirma l'avís
+PER_NOM = {}
+fonts.mb_grup_per_nom = lambda art, tit: PER_NOM[(art, tit)] if not isinstance(PER_NOM.get((art, tit)), Exception) else (_ for _ in ()).throw(PER_NOM[(art, tit)])
+CARPETA['c7'] = T[:7]
+MB['rg7'] = [T]
+PER_NOM[('Monk', 'Disc')] = 'rg7'
+d = {'carpeta': 'c7', 'titol': 'Disc', '_art': 'Monk', 'fonts': {'Discogs': 'x'}}
+f = C.marca_falten(d, dg(T))
+comprova(f == T[7:] and d.get('falt_f2') == 'MusicBrainz' and d.get('mb_rg_falt') == 'rg7' and not d.get('falten_dub'),
+         'sense enllaç a MusicBrainz: el disc es troba per artista i títol i l\'avís queda confirmat')
+# 8) el disc trobat pel nom no té els temes de la carpeta (un altre disc amb el mateix nom): no val com a segona font
+CARPETA['c8'] = T[:7]
+MB['rg8'] = [['Una', 'Altra', 'Cosa', 'Diferent']]
+PER_NOM[('Monk', 'Disc')] = 'rg8'
+d = {'carpeta': 'c8', 'titol': 'Disc', '_art': 'Monk', 'fonts': {'Discogs': 'x'}}
+f = C.marca_falten(d, dg(T))
+comprova(not f and d.get('falten_dub') == T[7:] and not d.get('mb_rg_falt'), 'un altre disc amb el mateix nom a MusicBrainz no val com a segona font')
+# 9) MusicBrainz no respon a la cerca: queda a part i es torna a mirar
+PER_NOM[('Monk', 'Disc')] = OSError('caigut')
+d = {'carpeta': 'c8', 'titol': 'Disc', '_art': 'Monk', 'fonts': {'Discogs': 'x'}}
+f = C.marca_falten(d, dg(T))
+comprova(not f and d.get('falten_dub') == T[7:] and not d.get('falt_v'), 'cerca a MusicBrainz sense resposta: queda a part i es torna a mirar')
 print('\n' + ('TOT OK' if not mal else f'{mal} MAL'))
 sys.exit(1 if mal else 0)

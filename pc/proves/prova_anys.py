@@ -117,6 +117,7 @@ comprova(ys['r1']['any'] == '2003' and 'any_abans' not in ys['r1'] and 'any' not
          f"any canviat amb una sola font: torna el d'abans (2003): {ys['r1']['any']}")
 comprova(ys['r2']['any'] == '1990' and ys['r2'].get('any_abans') == '1998', 'any canviat amb dues fonts que coincideixen: es queda')
 comprova(ys['r3']['any'] == '1987', 'any que has tocat tu després: no es toca')
+comprova(C.anys_tornats().get('r1') and 'r4' not in C.anys_tornats(), "anys_tornats(): els discos tornats a l'any d'abans, perquè el guardià torni també la carpeta")
 fonts._mb = mb_caigut
 comu.desa('discs.json', [{'id': 'r4', 'artista': 'a1', 'titol': 'MB Caigut', 'any': '1990', 'any_abans': '1998', 'any_ok': '1990', 'auto': ['any'], 'any_v': 1, 'discogs_release': 1, 'fonts': dict(mb('1'), Discogs='x')}])
 C.revisa_anys(50)

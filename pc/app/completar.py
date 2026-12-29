@@ -343,6 +343,8 @@ def nom_arxiu(art, tit, base, cd_carpeta=None, discs=None, tria=None):
     Torna ((cd, número), nom), o None si no se n'entén el número de pista (llavors no es toca)."""
     cd = cd_carpeta
     base = comu.sense_conflicte(base)     # «…We Share The Same Sun_DESKTOP-…_CaseConflict» (28/12/2026)
+    # «Vonray - Vonray- 01 - Inside Out»: el guió enganxat al títol, davant del número de pista (29/12/2026)
+    base = re.sub(r'(?<=\w)[-–—]\s+(?=\d{1,3}\s+[-–—]\s)', ' - ', base)
     m = FORMAT_CD.match(base)
     m1 = FORMAT.match(base)
     if m and N(m.group(1)) == N(art) and N(m.group(2)) == N(tit):
@@ -373,6 +375,107 @@ def nom_arxiu(art, tit, base, cd_carpeta=None, discs=None, tria=None):
     if cd:
         return (cd, int(num)), f'{art} - {tit} - Disc {cd} - {int(num):02d} - {can}'
     return (0, int(num)), f'{art} - {tit} - {int(num):02d} - {can}'
+
+
+def numero_i_titol_amb_xifres(base, art, tit):
+    """Un arxiu amb el títol del tema començat per un número («04 25 Cromwell St.», «09 - 114 Bpm», «Third Eye Blind -
+    Blue - 03- 10 Days Late»): `nom_arxiu()` no sap quin dels dos números és el de pista i no el toca. Torna (número,
+    títol) si el nom és «NN [-] N… títol» (amb «Artista - Disc - » davant o sense), o None. Qui crida comprova que el
+    número no el tingui cap altre arxiu de la carpeta (29/12/2026)."""
+    resta = base
+    pref = N(art) + N(tit)
+    for x in re.finditer(r'\s*[-–—]\s*', base):
+        if N(base[:x.start()]) == pref:
+            resta = base[x.end():]
+            break
+    resta = re.sub(r'^(?:Act|Acte|Part|Side|Cara)\s+\w{1,3}\s+[-–—]\s+(?=\d{2,3}\b)', '', resta.strip(), flags=re.I)
+    m = re.match(r'^(\d{2,3})\s*[-–—.]?\s+(\d{1,4}\b\s*\S.*)$', resta.strip())
+    if not m:
+        return None
+    return int(m.group(1)), re.sub(r'\s+', ' ', m.group(2)).strip(' -–—')
+
+
+def ordre_de_confianca(d):
+    """L'ordre bo dels temes d'un disc quan els arxius no porten número de pista («Cannonball.mp3», «Lo-Pro - Battle
+    Song.mp3»): el del disc de Discogs comprovat pels temes (camp `ordre_dg`, que posa `desa_ordre_dg()`), o el de la
+    fitxa si la llista és de l'Access o escrita a mà (no llegida dels arxius, que seria l'ordre alfabètic). Torna
+    [(número, títol)] o [] (29/12/2026)."""
+    o = d.get('ordre_dg')
+    if o:
+        return [(i + 1, t) for i, t in enumerate(o)]
+    temes = [t for t in d.get('temes') or [] if len(t) > 1 and t[1]]
+    if 'temes' in (d.get('auto') or []) or not temes or any(len(t) > 3 and t[3] for t in temes):
+        return []
+    try:
+        nums = [int(str(t[0])) for t in temes]
+    except (TypeError, ValueError):
+        return []
+    return list(zip(nums, [t[1] for t in temes])) if len(set(nums)) == len(nums) else []
+
+
+def aparella_tots(meus, seus):
+    """Cada títol de `meus` amb un de `seus`, un a un; a més de `aparella_temes`, els que queden s'aparellen si
+    s'assemblen prou («Millie Christine» / «Mille Christine», «Sun Giant Says Hello» / «… Hey») i no hi ha dubte.
+    Torna {índex meu: índex seu} només si TOTS els meus tenen parella; si no, {}."""
+    # primer els títols exactament iguals («Roi» amb «Roi», no amb «Roi (Reprise)»)
+    par = {}
+    for i, t in enumerate(meus):
+        j = next((j for j, u in enumerate(seus) if j not in par.values() and N(t) == N(u)), None)
+        if j is not None:
+            par[i] = j
+    rm, rs = [i for i in range(len(meus)) if i not in par], [j for j in range(len(seus)) if j not in par.values()]
+    for a_, b_ in comu.aparella_temes([meus[i] for i in rm], [seus[j] for j in rs]).items():
+        par[rm[a_]] = rs[b_]
+    lliures = [j for j in range(len(seus)) if j not in par.values()]
+    for i in [i for i in range(len(meus)) if i not in par]:
+        punts = sorted(((SequenceMatcher(None, N(meus[i]), N(seus[j])).ratio(), j) for j in lliures), reverse=True)
+        if not punts or punts[0][0] < 0.7 or (len(punts) > 1 and punts[1][0] >= punts[0][0] - 0.1):
+            return {}
+        par[i] = punts[0][1]
+        lliures.remove(punts[0][1])
+    return par if len(par) == len(meus) else {}
+
+
+def desa_ordre_dg(d, temes_dg):
+    """Si la carpeta del disc té arxius sense el format (camp `fmt_pend`, del guardià), desa a la fitxa l'ordre dels
+    temes del disc de Discogs (`ordre_dg`), perquè el guardià pugui posar el número de pista als arxius que no en
+    porten. Només discos d'un sol CD (posicions 1, 2, 3… o A1, B2)."""
+    if not d.get('fmt_pend'):
+        return
+    seus = [t for t in temes_dg or [] if NT(t.get('titol')) and not tema_de_farciment(t.get('titol'))]
+    if len(seus) < 2 or any(re.match(r'^(?:CD|DVD)?\s*\d+\s*[-.]\s*\d+', str(t.get('n') or ''), re.I) for t in seus):
+        d.pop('ordre_dg', None)
+        return
+    d['ordre_dg'] = [t.get('titol') for t in seus]
+
+
+def numera_sense_numero(d, art, tit, musica, nous):
+    """Arxius sense número de pista en una carpeta d'un sol disc: si CAP arxiu de la carpeta en porta i tots s'aparellen
+    un a un amb l'ordre de confiança (`ordre_de_confianca()`), cada arxiu agafa el número del seu tema. El títol és el
+    de l'arxiu (sense el nom del grup davant). No obre res. Omple `nous` i torna {N(títol): número} (29/12/2026)."""
+    if not musica or any(nous.values()):
+        return {}
+    bases = [os.path.splitext(f)[0] for f in musica]
+    if any(re.match(r'^\s*\(?\d', b) or num_titol(b)[0] for b in bases):
+        return {}
+    ordre = ordre_de_confianca(d)
+    if len(ordre) < len(musica):
+        return {}
+    tits = [majuscules(x) for x in comu.neteja_titols_temes(bases, art, tit, numeros=False)]
+    if any(not NT(t) for t in tits) or len({N(t) for t in tits}) != len(tits):
+        return {}
+    exts = {os.path.splitext(f)[1].lower() for f in musica}
+    if len(exts) != 1:
+        return {}
+    par = aparella_tots(tits, [t for _, t in ordre])
+    if not par:
+        return {}
+    out = {}
+    for i, f in enumerate(musica):
+        n = ordre[par[i]][0]
+        nous[f] = ((0, n), f'{art} - {tit} - {n:02d} - {nom_carpeta(tits[i])}')
+        out[N(tits[i])] = n
+    return out
 
 
 def formata_arxius(d, arrel):
@@ -442,6 +545,29 @@ def formata_arxius(d, arrel):
                 x = nom_arxiu(art, tit, base, x[0][0] or cdc, discs, tria=lambda c: bo)
             return x
         nous = {f: nom_bo(f) for f in musica}
+        # títols que comencen amb un número («04 25 Cromwell St.»): el primer número és el de pista si cap altre arxiu
+        # de la carpeta el té i no passa del nombre d'arxius (29/12/2026; només en carpetes d'un sol disc)
+        if not mc and not discs and any(x is None for x in nous.values()):
+            usats = [x[0][1] for x in nous.values() if x and not x[0][0]]
+            cands = {f: numero_i_titol_amb_xifres(os.path.splitext(f)[0], art, tit) for f, x in nous.items() if x is None}
+            nums = [v[0] for v in cands.values() if v]
+            for f, v in cands.items():
+                if v and v[0] not in usats and nums.count(v[0]) == 1 and 1 <= v[0] <= max(len(musica), 1) \
+                        and all(x is None or not x[0][0] for x in nous.values()):
+                    nous[f] = ((0, v[0]), f'{art} - {tit} - {v[0]:02d} - {majuscules(v[1])}')
+        # cap arxiu porta número de pista («Cannonball.mp3»): el número ve de l'ordre del disc (29/12/2026)
+        numerats = numera_sense_numero(d, art, tit, musica, nous) if not mc and not discs and root == ruta else {}
+        if numerats:
+            # la fitxa: els temes sense número agafen el seu, i la llista queda en l'ordre del disc
+            temes = d.get('temes') or []
+            for t in temes:
+                if len(t) > 1 and N(t[1]) in numerats and 'temes' in (d.get('auto') or []) or \
+                        len(t) > 1 and not str(t[0] or '').strip() and N(t[1]) in numerats:
+                    t[0] = str(numerats[N(t[1])])
+            if temes and all(str(t[0] or '').isdigit() for t in temes):
+                temes.sort(key=lambda t: int(t[0]))
+                if d.get('nas_t'):
+                    d['nas_t'] = firma_temes(temes)
         # el mateix tema en dos formats («01 - Try.flac» i «01 - Try.mp3», Thelonious Monster) no és cap conflicte
         claus = [(x[0], os.path.splitext(f)[1].lower()) for f, x in nous.items() if x]
         # dos arxius del mateix format amb el mateix CD i número (no se sap de quin CD és cadascun): no es toca res
@@ -1022,6 +1148,13 @@ def copies_arxius(d, arrel):
     discs = {N(t[1]): int(t[3][2:]) for t in d.get('temes') or []
              if len(t) > 3 and re.match(r'^CD\d+$', str(t[3])) and N(t[1])}
     out = []
+    pref = N(art) + N(tit)
+
+    def lax(f):
+        # el número de pista i el títol llegits de qualsevol manera («… - CD1 - Foiled - 10 - Drilled…», «13 - -»)
+        m_ = re.match(r'^(?:.*[-–—]\s*)?(\d{2,3})\s*[-–—.]?\s*(.*)$', comu.sense_conflicte(os.path.splitext(f)[0]))
+        return (int(m_.group(1)), N(m_.group(2).strip(' -–—'))) if m_ else None
+
     for root, _, files in os.walk(ruta):
         sub = os.path.relpath(root, ruta)
         mc = re.search(r'(?:CD|Disc|Disco|Disk)\s*(\d{1,2})\b', sub, re.I) if sub != '.' else None
@@ -1068,10 +1201,32 @@ def copies_arxius(d, arrel):
                     None, N(noms[f][1].rsplit(' - ', 1)[-1]), tb).ratio() >= 0.85
                 if abs(t - mt) <= 2 or CONFLICTE.search(f) or semblant:
                     out.append((os.path.join(root, f), os.path.join(root, bo)))
+        # regla general (29/12/2026): dos arxius de la mateixa carpeta amb la mateixa mida al byte, el mateix número de
+        # pista i el mateix títol són el mateix arxiu amb el nom d'abans d'un canvi de nom («Libertine - … - 07 - In
+        # Heaven» i «American Heartbreak - Libertine - … - 07 - In Heaven»; «… - CD1 - Foiled - 10 - …» i «… - Disc 1 -
+        # 10 - …»; «13 - -» i «13 -»): es queda el que té el format (o, si cap, el del nom més complet)
+        ja = {x[0] for x in out} | {x[1] for x in out}
+        for (_, ext), fs in grups.items():
+            per_num = {}
+            for f, _t in fs:
+                x = lax(f)
+                if x and os.path.join(root, f) not in ja:
+                    per_num.setdefault(x[0], []).append((f, x[1]))
+            for g in per_num.values():
+                if len(g) < 2:
+                    continue
+                t0 = g[0][1]
+                if any(t_ != t0 and SequenceMatcher(None, t_, t0).ratio() < 0.85 for _, t_ in g):
+                    continue
+                amb_f = [f for f, _ in g if te_format(os.path.splitext(f)[0], pref)]
+                if len(amb_f) > 1:
+                    continue        # dos arxius amb el format: ho decideix la regla de dalt o no es toca
+                bo = amb_f[0] if amb_f else max((f for f, _ in g), key=lambda f: (N(f).startswith(N(art)), len(f), f))
+                out += [(os.path.join(root, f), os.path.join(root, bo)) for f, _ in g if f != bo]
     return out
 
 
-def treu_copies_arxius(discs, arrel, mtimes):
+def treu_copies_arxius(discs, arrel, mtimes, forca=False):
     """Norma de l'Ignasi (05/11/2026): tot el que està repetit al NAS es mou a «Mi Musica\\.Paperera duplicats <data>»
     (no s'esborra; ell la revisa abans d'esborrar-la), amb un registre a dades/duplicats_moguts_<data>.txt.
     Només les carpetes que han canviat des de l'última vegada (camp dup_m). Cal que el NAS estigui connectat."""
@@ -1082,7 +1237,7 @@ def treu_copies_arxius(discs, arrel, mtimes):
         if c not in mtimes or not CARPETA.match(c):
             continue
         # també si la carpeta encara té còpies de conflicte del Synology, encara que no hagi canviat (28/12/2026)
-        if d.get('dup_m') == mtimes[c] and not any(CONFLICTE.search(f) for _, _, fs in os.walk(os.path.join(arrel, c))
+        if not forca and d.get('dup_m') == mtimes[c] and not any(CONFLICTE.search(f) for _, _, fs in os.walk(os.path.join(arrel, c))
                                                    for f in fs):
             continue
         n = 0
@@ -1256,6 +1411,25 @@ def identificat(d):
     return bool(f.get('Discogs') or f.get('MusicBrainz'))
 
 
+def anys_tornats():
+    """{id: any} dels discos als quals el programa ha tornat l'any d'abans (línies «tornat» de dades/anys_corregits.txt,
+    l'última de cada disc): la carpeta també ha de tornar a aquest any, encara que les fonts no el confirmin
+    (29/12/2026: 86 carpetes s'havien quedat amb l'any de Discogs sol). Si després canvies l'any a mà, ja no val."""
+    out = {}
+    try:
+        with open(os.path.join(comu.DADES, 'anys_corregits.txt'), encoding='utf-8') as f:
+            for li in f:
+                p_ = li.rstrip('\n').split('\t')
+                if len(p_) >= 6:
+                    if p_[5].startswith('tornat'):
+                        out[p_[1]] = p_[4]
+                    else:
+                        out.pop(p_[1], None)
+    except OSError:
+        pass
+    return out
+
+
 def guardia_carpetes(discs, arrel, mtimes, artistes, informe):
     """Carpetes que no tenen el format «Artista - Any - Títol»: si la fitxa ja està identificada i té l'artista,
     l'any i el títol, la carpeta passa a aquest nom (sense dependre de cap marca). També les carpetes amb format
@@ -1263,6 +1437,7 @@ def guardia_carpetes(discs, arrel, mtimes, artistes, informe):
     «Endino's Earthworm - 1992 - Endino's Earthworm»). El que no es pot arreglar va a l'informe. Torna quants
     canvis ha fet."""
     canvi = 0
+    tornats = anys_tornats()
     for d in discs:
         c = d.get('carpeta')
         if c not in mtimes:
@@ -1274,11 +1449,17 @@ def guardia_carpetes(discs, arrel, mtimes, artistes, informe):
         m = CARPETA.match(c)
         art_nom = artistes.get(str(d.get('artista')), '')
         any_f = str(d.get('any') or '').strip()
-        if m and d.get('any_ok') and any_f == d['any_ok'] and m.group(2) != any_f and identificat(d) \
+        any_cal = bool(m) and (d.get('any_ok') and any_f == d['any_ok'] or any_f and tornats.get(str(d.get('id'))) == any_f) \
+            and m.group(2) != any_f
+        # «… - Welcome To The Cruel World [Album]»: l'etiqueta del tipus de disc no és del títol (29/12/2026)
+        tit3 = m.group(3).strip() if m else ''
+        tit_net = comu._TIPUS_DISC.sub('', tit3).strip()
+        tit_cal = bool(tit_net) and tit_net != tit3 and not comu._TIPUS_DISC.search(str(d.get('titol') or ''))
+        if m and (any_cal or tit_cal) and identificat(d) \
                 and not cancons_soltes(art_nom, d.get('titol') or ''):
             # carpeta amb format però amb un any que no és el de l'original, comprovat amb les fonts (revisa_anys,
             # 27/12/2026): només canvia l'any; l'artista i el títol de la carpeta es queden com són
-            nou = f'{m.group(1).strip()} - {any_f} - {m.group(3).strip()}'
+            nou = f"{m.group(1).strip()} - {any_f if any_cal else m.group(2)} - {tit_net if tit_cal else tit3}"
             if nou.lower() != c.lower() and os.path.exists(os.path.join(arrel, nou)):
                 informe.append(f'Carpeta amb l\'any equivocat: «{c}» (ja hi ha una carpeta «{nou}»)')
                 continue
@@ -1291,7 +1472,7 @@ def guardia_carpetes(discs, arrel, mtimes, artistes, informe):
             d['carpeta'] = nou
             mtimes[nou] = mtimes.pop(c)
             canvi += 1
-            log(f'  NAS: carpeta «{c}» reanomenada a «{nou}» (any de l\'original, {any_f})')
+            log(f'  NAS: carpeta «{c}» reanomenada a «{nou}» (' + (f'any de l\'original, {any_f}' if any_cal else 'sense l\'etiqueta del tipus de disc') + ')')
             continue
         if m:
             # carpeta amb format: només si l'artista de la carpeta és el d'abans d'una correcció del programa
@@ -1331,6 +1512,14 @@ def guardia_carpetes(discs, arrel, mtimes, artistes, informe):
     return canvi
 
 
+def te_format(base, pref):
+    """«Artista - Títol - [Disc N - ]NN - Cançó» amb l'artista i el títol de la carpeta (pref = N(artista) + N(títol)).
+    Es prova cada « - » com a final d'«Artista - Títol», perquè el títol del tema pot començar amb números
+    («07 - 20 - 20 Faith», «03 - 10 Days Late»)."""
+    return any(N(base[:x.start()]) == pref and FORMAT_RESTA.match(base[x.end():])
+               for x in re.finditer(r'\s+[-–—]\s+', base))
+
+
 def arxius_sense_format(d, arrel):
     """Els arxius de música de la carpeta que no tenen el format «Artista - Títol - 01 - Cançó» (o «Disc 2 - 01»)
     amb l'artista i el títol de la carpeta. Només mira els noms."""
@@ -1349,16 +1538,13 @@ def arxius_sense_format(d, arrel):
             if comu.sense_conflicte(base) != base:
                 out.append(os.path.relpath(os.path.join(root, f), ruta))     # còpia de conflicte: cal treure-li la cua
                 continue
-            # «Artista - Títol - [Disc N - ]NN - Cançó»: es prova cada « - » com a final d'«Artista - Títol», perquè
-            # el títol del tema pot començar amb números («07 - 20 - 20 Faith», «03 - 10 Days Late»)
-            bo = any(N(base[:x.start()]) == pref and FORMAT_RESTA.match(base[x.end():])
-                     for x in re.finditer(r'\s+[-–—]\s+', base))
-            if not bo:
+            if not te_format(base, pref):
                 out.append(os.path.relpath(os.path.join(root, f), ruta))
     return out
 
 
-FORMAT_RESTA = re.compile(r'^(?:Disc\s*\d{1,2}\s+[-–—]\s+)?\d{2,3}\s+[-–—]\s+\S', re.I)
+# «(Bonus CD) - 01 - …», «Bonus Disc - 01 - …»: el disc de regals d'una edició també és un format bo (29/12/2026)
+FORMAT_RESTA = re.compile(r'^(?:(?:Disc\s*\d{1,2}|\(?Bonus\s+(?:CD|Disc)\)?)\s*[-–—]\s*)?\d{2,3}\s+[-–—]\s+\S', re.I)
 
 
 def qualitat_carpeta(ruta):
@@ -1569,8 +1755,11 @@ def treu_carpetes_repetides(discs, arrel, mtimes, informe):
         mtimes.pop(fora, None)
         if nova_millor:
             d['carpeta'] = c
-            for k in ('fmt_m', 'dup_m', 'dfm_m', 'nas_m'):
+            for k in ('fmt_m', 'dup_m', 'dfm_m', 'nas_m', 'sup_m', 'br'):
                 d.pop(k, None)
+            # el bitrate era el dels arxius de l'altra carpeta: es torna a calcular (29/12/2026, Circus Diablo)
+            if d.get('bitrate') and 'bitrate' in (d.get('auto') or []):
+                d.pop('bitrate', None)
         ig['carpetes'] = [x for x in ig.get('carpetes', []) if x != c]
         canvi += 1
         log(f'  NAS: «{c}» i «{cd}» són el mateix disc: «{fora}» moguda a «.Paperera duplicats {AVUI}» '
@@ -2227,6 +2416,13 @@ def formata_tots():
                         pendents_fmt.add(c)
                 except OSError:
                     pass
+        # les carpetes amb arxius sense format: primer se'n treuen les còpies del mateix arxiu amb el nom vell, que
+        # impedien formatar la resta (dos arxius amb el mateix número; 29/12/2026)
+        if pendents_fmt:
+            try:
+                canvi += treu_copies_arxius([d for d in discs if d.get('carpeta') in pendents_fmt], arrel, mtimes, forca=True)
+            except Exception as e:
+                log(f'  NAS: error traient còpies d\'arxius {e!r}')
         for d in discs:
             c = d.get('carpeta')
             # fmt_v 2: també els discos dobles («Disc 2»); les carpetes ja repassades es tornen a mirar un cop
@@ -2251,6 +2447,13 @@ def formata_tots():
                     resten = arxius_sense_format(d, arrel)
                 except OSError:
                     resten = []
+                if bool(resten) != bool(d.get('fmt_pend')):
+                    canvi += 1
+                if resten:
+                    d['fmt_pend'] = 1       # `revisa_falten()` hi desarà l'ordre dels temes de Discogs (`ordre_dg`)
+                else:
+                    d.pop('fmt_pend', None)
+                    d.pop('ordre_dg', None)
                 if resten:
                     informe.append(f'Arxius sense el format a «{c}» ({len(resten)}): ' + '; '.join(resten[:5])
                                    + (' …' if len(resten) > 5 else ''))
@@ -2758,6 +2961,7 @@ def completa(d, artistes, estils_meus):
     # 3b. Cançons que falten a la carpeta respecte a Discogs (norma del 14/11/2026)
     if dg and d.get('carpeta'):
         marca_falten(d, dg.get('temes'), temes_originals(dg))
+        desa_ordre_dg(d, dg.get('temes'))
 
     # 4. Intèrprets
     if not d.get('interprets'):
@@ -4640,7 +4844,7 @@ def millor_edicio(meus, rel, max_prova=6):
 
 TEMES_ENCAIXA = 0.6
 FALT_VERSIO = 4         # 29/12/2026: «[No Song]», «(no audio)» de Discogs són silencis, no cançons que falten.
-FALT_VERSIO = 5         # 29/12/2026: «Falten cançons» contrastat amb les edicions oficials de MusicBrainz (segona font).
+FALT_VERSIO = 6     # 29/12/2026: fitxes sense enllaç a MusicBrainz: el disc es busca per artista i títol
 #FALT_VERSIO = 3         # 28/12/2026: els temes extra d'una edició ampliada que la carpeta no té no són «falten».
 # 27/12/2026: les cançons que falten es comparen amb els arxius de la carpeta, no amb la llista de la fitxa (fitxes de l'Access)
 TCOR_VERSIO = 2         # 21/11/2026: temes aparellats un a un, signes i parèntesis de Discogs, edició pels temes
@@ -4829,6 +5033,19 @@ def marca_falten(d, temes_dg, base=None):
                 eds = fonts.mb_edicions_temes(m_rg.group(1))
             except Exception:
                 eds = None
+        else:
+            # la fitxa no té enllaç a MusicBrainz (moltes de l'Access: Monk «At Carnegie Hall»): es busca el disc per
+            # artista i títol, i només val si alguna edició té almenys la meitat dels temes de la carpeta
+            try:
+                art = llegeix('artistes.json', {}).get(str(d.get('artista')), '') if d.get('artista') else d.get('_art', '')
+                rg = d.get('mb_rg_falt') or (fonts.mb_grup_per_nom(art, d.get('titol') or '') if art and d.get('titol') else '')
+                eds = fonts.mb_edicions_temes(rg) if rg else None
+                eds = [e for e in eds or [] if comu.temes_coincidents(meus, e) >= max(2, len(meus) // 2)] or None
+                if eds:
+                    d['mb_rg_falt'] = rg
+            except Exception:
+                eds = None
+                d.pop('falt_v', None)           # MusicBrainz no ha respost: es tornarà a mirar
         if eds:
             eds = [[t for t in e if NT(t) and not tema_de_farciment(t)] for e in eds]
             eds = [e for e in eds if e]
@@ -5107,8 +5324,10 @@ def revisa_falten(n=150):
         d.get('carpeta') and (not d.get('falt_rev') or d.get('falt_v') != FALT_VERSIO and (d.get('falten') or d.get('falten_dub') or 'temes' not in (d.get('auto') or []))
                               # la fitxa ara apunta a una altra carpeta (disc descarregat de nou, The Bones, 29/12/2026)
                               or d.get('falten') and d.get('falt_c') != d.get('carpeta'))
-        or d.get('tcor_v') != TCOR_VERSIO)]
-    cua.sort(key=lambda d: not (d.get('falten') or d.get('falten_dub')))      # primer els que ja avisen (29/12/2026)
+        or d.get('tcor_v') != TCOR_VERSIO
+        or d.get('fmt_pend') and not d.get('ordre_dg') and d.get('ordre_rev') != AVUI)]
+    # primer les carpetes amb arxius sense format (els cal l'ordre de Discogs) i els que ja avisen (29/12/2026)
+    cua.sort(key=lambda d: (not (d.get('fmt_pend') and not d.get('ordre_dg')), not (d.get('falten') or d.get('falten_dub'))))
     cua = cua[:n]
     if not cua:
         return 0
@@ -5136,18 +5355,29 @@ def revisa_falten(n=150):
             break
         if rel:
             x = {'temes': [list(t) for t in d.get('temes') or []], 'titol': d.get('titol'), 'carpeta': d.get('carpeta'),
-                 'nas_t': d.get('nas_t'), 'nas_t0': d.get('nas_t'), 'fonts': d.get('fonts')}
+                 'nas_t': d.get('nas_t'), 'nas_t0': d.get('nas_t'), 'fonts': d.get('fonts'),
+                 'artista': d.get('artista'), 'mb_rg_falt': d.get('mb_rg_falt')}
             corregits = corregeix_temes(x, rel.get('temes'))
             falten = marca_falten(x, rel.get('temes'), temes_originals(rel)) if d.get('carpeta') else []
             nova = rel if rel.get('id') != d['discogs_release'] else None
+            if d.get('fmt_pend'):
+                x['fmt_pend'] = 1
+                desa_ordre_dg(x, rel.get('temes'))
             resultat[d['id']] = (falten, x.get('falt_rev'), x if corregits else None, nova, x.get('extres_ed'),
-                                 x.get('falten_dub'), x.get('falt_f2'), x.get('falt_v'))
+                                 x.get('falten_dub'), x.get('falt_f2'), x.get('falt_v'), x.get('ordre_dg'), x.get('mb_rg_falt'))
     with comu.BLOC:
         discs = llegeix('discs.json', [])
         n_falten = 0
         for d in discs:
             if d.get('id') in resultat:
-                falten, data, x, nova, extres, dubtosos, f2, fv = resultat[d['id']]
+                falten, data, x, nova, extres, dubtosos, f2, fv, ordre, rg_f = resultat[d['id']]
+                if rg_f:
+                    d['mb_rg_falt'] = rg_f
+                if d.get('fmt_pend'):
+                    d['ordre_rev'] = AVUI
+                    if ordre:
+                        d['ordre_dg'] = ordre
+                        d.pop('fmt_m', None)
                 d['tcor_rev'], d['tcor_v'] = AVUI, TCOR_VERSIO
                 if nova:
                     # l'edició bona: enllaç, segell i edició posats pel programa (els teus camps, el número de
