@@ -1651,10 +1651,16 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
         except OSError:
             tn = []
         nums_c = {int(t[0]) for t in tn if str(t[0]).isdigit()}
-        noms_nous, mal = {}, False
+        noms_nous, mal, iguals = {}, False, []
         for sx in sols:
             t = temes_de_noms([sx])[0]
             if str(t[0]).isdigit() and int(t[0]) in nums_c:
+                # el mateix número i un títol semblant («03 - Not Another Lovesong» / «03 - not a lovesong», The
+                # Bones): és el mateix tema escrit diferent i no hi passa (es queda a la paperera amb la vella)
+                if any(str(t2[0]).isdigit() and int(t2[0]) == int(t[0]) and SequenceMatcher(
+                        None, N(t[1] or ''), N(t2[1] or '')).ratio() >= 0.7 for t2 in tn):
+                    iguals.append(sx)
+                    continue
                 if any(t2[3] for t2 in tn) or not re.sub(r'[\W_]', '', t[1] or ''):
                     mal = True
                     break
@@ -1665,6 +1671,7 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
             informe.append(f'Disc incomplet sense substituir: «{cb}» -> «{c}» (un tema que només és a la vella té un '
                            'número de pista que la nova ja fa servir, i és un disc doble)')
             continue
+        sols = [sx for sx in sols if sx not in iguals]
         if any(os.path.exists(os.path.join(ruta_c, noms_nous.get(sx, sx[1]))) for sx in sols):
             informe.append(f'Disc incomplet sense substituir: «{cb}» -> «{c}» (hi ha arxius amb el mateix nom)')
             continue
