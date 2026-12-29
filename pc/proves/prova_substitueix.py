@@ -140,7 +140,8 @@ discs = [
      'falten': T10[6:]},
     {'id': 'm1', 'artista': '13', 'titol': 'Disc M', 'carpeta': 'Grup M - 2001 - Disc M', 'fonts': f, 'temes': T('Grup M - 2001 - Disc M'), 'falten': T10[6:]},
     {'id': 'n1', 'artista': '14', 'titol': 'Disc N', 'carpeta': 'Grup N - 1970 - Disc N', 'fonts': f, 'temes': T('Grup N - 1970 - Disc N'),
-     'falten': ['The Supermen'], 'classificacio': '7'},
+     'classificacio': '7'},
+    {'id': 'nasn2', 'artista': '14', 'titol': 'Disc N', 'carpeta': '1970 - Disc N', 'fonts': {'Discogs': 'https://www.discogs.com/release/710468'}, 'temes': T('1970 - Disc N')},
     {'id': 'gd', 'artista': '15', 'titol': 'Disc O (Deluxe Edition)', 'carpeta': 'Grup O - 1989 - Disc O (Deluxe Edition)', 'fonts': f,
      'temes': [['01', 'Bonus One']], 'falten': T10[:5] + ['Bonus Two'], 'falt_c': 'Grup O - 1989 - Disc O (Deluxe Edition)'},
     {'id': 'go', 'artista': '15', 'titol': 'Disc O', 'carpeta': 'Grup O - 1989 - Disc O', 'fonts': f, 'temes': [['%02d' % (i + 1), t] for i, t in enumerate(T10[:5])]},
@@ -187,8 +188,8 @@ comprova(os.path.isdir(os.path.join(nas, 'Grup M - 2001 - Disc M')) and ids['m1'
 nd = ids['n1'].get('nova_dif') or {}
 comprova(os.path.isdir(os.path.join(nas, 'Grup N - 1970 - Disc N')) and os.path.isdir(os.path.join(nas, '1970 - Disc N')) and nd.get('c') == '1970 - Disc N'
          and nd.get('nn') == 9 and nd.get('nv') == 12 and '4 temes extra' in nd.get('motiu', '') and 'original sencer' in nd.get('motiu', '')
-         and 'The Supermen' in nd.get('motiu', ''),
-         'Bowie: la nova té menys temes (9 de 12): no es mou res; avís amb el motiu (4 extres de reedició, la nova és l\'original sencer, a la vella falta 1)')
+         and 'The Supermen' in nd.get('motiu', '') and 'nasn2' in ids and 'nova_dif' not in ids['nasn2'],
+         'Bowie (dues fitxes d\'edicions diferents, la vella amb nota i sense «falten»): la nova té menys temes (9 de 12): no es mou res; avís amb el motiu (4 extres de reedició, la nova és l\'original sencer, a la vella falta 1)')
 comprova('nova_dif' not in ids['e1'] and 'nova_dif' not in ids['kh'], 'Disc E i Kerosene Hat: el tema de la vella és un extra de reedició: se substitueix, sense avís')
 C.falten_en_altra_carpeta(discs, dict(mtimes, **{'Grup O - 1989 - Disc O (Deluxe Edition)': 1, 'Grup O - 1989 - Disc O': 1}))
 comprova(ids['gd'].get('falten') == ['Bonus Two'] and ids['gd'].get('falten_altra', {}).get('c') == 'Grup O - 1989 - Disc O'

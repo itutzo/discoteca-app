@@ -2163,11 +2163,36 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
         tb = None
         # sense cançons que falten, només una fitxa nova de la mateixa edició
         cands = noves if falten else sorted({c for k in ed_b for c in per_ed.get(k, [])})
+        # 29/12/2026 (Bowie «The Man Who Sold The World»: dues fitxes d'edicions diferents de Discogs, la vella sense
+        # «falten»): només per AVISAR (mai per moure res), també les carpetes del mateix grup i títol
+        nomes_avis = set()
+        if not falten:
+            ja = set(cands)
+            for c in noves:
+                if c in ja or c == cb:
+                    continue
+                x = per_carpeta.get(c)
+                if (x is not None and str(x.get('artista')) == str(b.get('artista')) and NT(x.get('titol')) == nt_b) or \
+                        (x is None and len(nt_b) >= 3 and len(na_b) >= 3 and nt_b in noms_c[c][0] and na_b in noms_c[c][1]):
+                    nomes_avis.add(c)
+            cands = list(cands) + sorted(nomes_avis)
         for c in cands:
             if c == cb:
                 continue
             x = per_carpeta.get(c)
             if x is b:
+                continue
+            if c in nomes_avis:
+                if tb is None:
+                    tb = temes_de(cb)
+                tx = temes_de(c)
+                if len(tb) < 3 or len(tx) < 3:
+                    continue
+                ap_ = comu.aparella_temes(sense_article(tb), sense_article(tx))
+                # la vella té temes que l'altra no té, i s'assemblen prou per ser el mateix disc
+                if len(ap_) < len(tb) and len(ap_) >= max(3, (min(len(tb), len(tx)) + 1) // 2) \
+                        and (len(tx) < len(tb) or len(ap_) < len(tx)):
+                    menys_temes(b, c, tb, tx, ap_)
                 continue
             mateix_grup = x is not None and str(x.get('artista')) == str(b.get('artista'))
             mateix_titol = mateix_grup and NT(x.get('titol')) == nt_b
