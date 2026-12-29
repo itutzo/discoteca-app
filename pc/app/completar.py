@@ -417,7 +417,15 @@ def aparella_tots(meus, seus):
     """Cada títol de `meus` amb un de `seus`, un a un; a més de `aparella_temes`, els que queden s'aparellen si
     s'assemblen prou («Millie Christine» / «Mille Christine», «Sun Giant Says Hello» / «… Hey») i no hi ha dubte.
     Torna {índex meu: índex seu} només si TOTS els meus tenen parella; si no, {}."""
-    par = dict(comu.aparella_temes(meus, seus))
+    # primer els títols exactament iguals («Roi» amb «Roi», no amb «Roi (Reprise)»)
+    par = {}
+    for i, t in enumerate(meus):
+        j = next((j for j, u in enumerate(seus) if j not in par.values() and N(t) == N(u)), None)
+        if j is not None:
+            par[i] = j
+    rm, rs = [i for i in range(len(meus)) if i not in par], [j for j in range(len(seus)) if j not in par.values()]
+    for a_, b_ in comu.aparella_temes([meus[i] for i in rm], [seus[j] for j in rs]).items():
+        par[rm[a_]] = rs[b_]
     lliures = [j for j in range(len(seus)) if j not in par.values()]
     for i in [i for i in range(len(meus)) if i not in par]:
         punts = sorted(((SequenceMatcher(None, N(meus[i]), N(seus[j])).ratio(), j) for j in lliures), reverse=True)
@@ -1441,12 +1449,17 @@ def guardia_carpetes(discs, arrel, mtimes, artistes, informe):
         m = CARPETA.match(c)
         art_nom = artistes.get(str(d.get('artista')), '')
         any_f = str(d.get('any') or '').strip()
-        if m and (d.get('any_ok') and any_f == d['any_ok'] or any_f and tornats.get(str(d.get('id'))) == any_f) \
-                and m.group(2) != any_f and identificat(d) \
+        any_cal = bool(m) and (d.get('any_ok') and any_f == d['any_ok'] or any_f and tornats.get(str(d.get('id'))) == any_f) \
+            and m.group(2) != any_f
+        # «… - Welcome To The Cruel World [Album]»: l'etiqueta del tipus de disc no és del títol (29/12/2026)
+        tit3 = m.group(3).strip() if m else ''
+        tit_net = comu._TIPUS_DISC.sub('', tit3).strip()
+        tit_cal = bool(tit_net) and tit_net != tit3 and not comu._TIPUS_DISC.search(str(d.get('titol') or ''))
+        if m and (any_cal or tit_cal) and identificat(d) \
                 and not cancons_soltes(art_nom, d.get('titol') or ''):
             # carpeta amb format però amb un any que no és el de l'original, comprovat amb les fonts (revisa_anys,
             # 27/12/2026): només canvia l'any; l'artista i el títol de la carpeta es queden com són
-            nou = f'{m.group(1).strip()} - {any_f} - {m.group(3).strip()}'
+            nou = f"{m.group(1).strip()} - {any_f if any_cal else m.group(2)} - {tit_net if tit_cal else tit3}"
             if nou.lower() != c.lower() and os.path.exists(os.path.join(arrel, nou)):
                 informe.append(f'Carpeta amb l\'any equivocat: «{c}» (ja hi ha una carpeta «{nou}»)')
                 continue
@@ -1459,7 +1472,7 @@ def guardia_carpetes(discs, arrel, mtimes, artistes, informe):
             d['carpeta'] = nou
             mtimes[nou] = mtimes.pop(c)
             canvi += 1
-            log(f'  NAS: carpeta «{c}» reanomenada a «{nou}» (any de l\'original, {any_f})')
+            log(f'  NAS: carpeta «{c}» reanomenada a «{nou}» (' + (f'any de l\'original, {any_f}' if any_cal else 'sense l\'etiqueta del tipus de disc') + ')')
             continue
         if m:
             # carpeta amb format: només si l'artista de la carpeta és el d'abans d'una correcció del programa

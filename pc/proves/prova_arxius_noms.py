@@ -174,4 +174,19 @@ d = {'carpeta': c, 'temes': [], 'fmt_pend': 1}
 C.desa_ordre_dg(d, [{'n': '1-1', 'titol': 'Primer'}, {'n': '2-1', 'titol': 'Segon'}])
 comprova(not d.get('ordre_dg'), 'disc doble a Discogs: no es desa cap ordre')
 
+# 11. l'aparellament no depèn de l'ordre dels arxius: «Roi» amb «Roi», mai amb «Roi (Reprise)»
+for ordre in (['Roi', 'Roi (Reprise)', 'Saints'], ['Roi (Reprise)', 'Roi', 'Saints'], ['Saints', 'Roi (Reprise)', 'Roi']):
+    par = C.aparella_tots(ordre, ['New Year', 'Roi', 'Saints', 'Roi (Reprise)'])
+    comprova({ordre[i]: j for i, j in par.items()} == {'Roi': 1, 'Roi (Reprise)': 3, 'Saints': 2}, f'aparella_tots {ordre}: títol exacte primer')
+
+# 12. el guardià treu «[Album]» d'una carpeta amb format (Ben Harper)
+c = 'Ben Harper - 1994 - Welcome To The Cruel World [Album]'
+carpeta(c, ['Ben Harper - Welcome To The Cruel World [Album] - 01 - The Three Of Us.mp3'])
+d = {'id': 66, 'artista': 'a1', 'titol': 'Welcome To The Cruel World', 'any': '1994', 'carpeta': c, 'fonts': {'Discogs': 'x'}, 'discogs_release': 1, 'temes': []}
+inf = []
+C.guardia_carpetes([d], nas, {c: 1}, {'a1': 'Ben Harper'}, inf)
+comprova(d['carpeta'] == 'Ben Harper - 1994 - Welcome To The Cruel World' and os.path.isdir(os.path.join(nas, d['carpeta'])), 'Ben Harper: la carpeta perd «[Album]»')
+C.formata_arxius(d, nas)
+comprova(os.listdir(os.path.join(nas, d['carpeta'])) == ['Ben Harper - Welcome To The Cruel World - 01 - The Three Of Us.mp3'], 'Ben Harper: els arxius també')
+
 print('\nTOT OK' if not MAL else f'\n{len(MAL)} MAL')
