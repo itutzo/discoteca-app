@@ -5277,7 +5277,7 @@ def millor_edicio(meus, rel, max_prova=6):
 
 TEMES_ENCAIXA = 0.6
 FALT_VERSIO = 4         # 29/12/2026: «[No Song]», «(no audio)» de Discogs són silencis, no cançons que falten.
-FALT_VERSIO = 11     # 29/12/2026 14:10: pistes de vídeo d'un CD amb el mateix títol que una cançó (Mando Diao, HIM), pista 0 repetida (Whiskeytown), arxiu del mateix número amb el títol semblant (Jack Bruce, Porno For Pyros), AllMusic com a segona font. Abans 8: 29/12/2026: una carpeta amb un sol disc d'una edició de diversos discos (Gun, Deluxe). Abans 7: xerrades, «Untitled 2» i temes «[Unlisted]» no compten. Abans 6: 29/12/2026: fitxes sense enllaç a MusicBrainz: el disc es busca per artista i títol
+FALT_VERSIO = 12     # 29/12/2026 14:10: pistes de vídeo d'un CD amb el mateix títol que una cançó (Mando Diao, HIM), pista 0 repetida (Whiskeytown), arxiu del mateix número amb el títol semblant (Jack Bruce, Porno For Pyros), AllMusic com a segona font. Abans 8: 29/12/2026: una carpeta amb un sol disc d'una edició de diversos discos (Gun, Deluxe). Abans 7: xerrades, «Untitled 2» i temes «[Unlisted]» no compten. Abans 6: 29/12/2026: fitxes sense enllaç a MusicBrainz: el disc es busca per artista i títol
 #FALT_VERSIO = 3         # 28/12/2026: els temes extra d'una edició ampliada que la carpeta no té no són «falten».
 # 27/12/2026: les cançons que falten es comparen amb els arxius de la carpeta, no amb la llista de la fitxa (fitxes de l'Access)
 TCOR_VERSIO = 2         # 21/11/2026: temes aparellats un a un, signes i parèntesis de Discogs, edició pels temes
@@ -5359,6 +5359,7 @@ def edicio_no_encaixa(temes_c, rel):
     seus = [t.get('titol') for t in pistes_de_musica((rel or {}).get('temes')) if NT(t.get('titol'))]
     if len(meus) < 3 or not seus:
         return False
+    meus = comu.neteja_titols_temes(meus) or meus       # «Nothin's Alright-Final» (Demolition 23): sense el soroll
     return len(comu.aparella_temes(meus, seus)) < 0.5 * len(meus)
 
 
@@ -5640,6 +5641,24 @@ def marca_falten(d, temes_dg, base=None):
                         falten = conf
                         dubtosos = [u for u in dubtosos if u not in conf]
                         d['falt_f2'] = 'la numeració dels arxius'
+            # 29/12/2026 (Monk «At Carnegie Hall»: falten els 4 últims temes, sense forats; MusicBrainz no troba el
+            # disc): si la llista de temes de la fitxa és de l'Access o escrita a mà (no llegida dels arxius) i porta
+            # més temes que arxius hi ha a la carpeta, la fitxa fa de segona font: un tema que Discogs i la fitxa
+            # diuen que és del disc i que no és a la carpeta falta de debò.
+            llista = [t[1] for t in d.get('temes') or [] if len(t) > 1 and NT(t[1]) and not tema_de_farciment(t[1])]
+            if dubtosos and not altres_orig and not d.get('disc_ed') and 'temes' not in (d.get('auto') or []) \
+                    and len(llista) > len(temes_f) and len(comu.aparella_temes(meus, llista)) >= max(3, 0.8 * len(meus)):
+                lliures = list(llista)
+                conf = []
+                for u in dubtosos:
+                    k = next((k for k, x in enumerate(lliures) if comu.tema_igual(u, x)), None)
+                    if k is not None:
+                        lliures.pop(k)
+                        conf.append(u)
+                if conf:
+                    falten = falten + conf
+                    dubtosos = [u for u in dubtosos if u not in conf]
+                    d['falt_f2'] = d.get('falt_f2') or 'la llista de la fitxa'
     if dubtosos:
         d['falten_dub'] = dubtosos[:30]
     else:
@@ -5941,7 +5960,8 @@ def revisa_falten(n=150):
                     r2 = (DG.release(r2['id']) or r2) if r2 and r2.get('id') else None
                     if r2 and not es_video(r2) and not edicio_no_encaixa(temes_c, r2) \
                             and (not nom or not r2.get('artista') or comu.mateix_artista(nom, r2.get('artista'))
-                                 or comu.mateix_artista(nom, comu.artista_principal(r2.get('artista')))):
+                                 or comu.mateix_artista(nom, comu.artista_principal(r2.get('artista')))
+                                 or comu.mateix_artista(nom, comu.sense_banda(r2.get('artista')))):
                         log(f"  Discogs: l'edició enllaçada de «{d.get('titol')}» no era la de la carpeta; edició pels temes: {r2.get('url')}")
                         rel = r2
                     else:
