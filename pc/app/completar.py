@@ -2023,7 +2023,8 @@ def falten_en_altra_carpeta(discs, mtimes):
             per_art.setdefault(str(d['artista']), []).append(d)
     canvi = 0
     for d in discs:
-        if not d.get('falten'):
+        clau = 'falten' if d.get('falten') else 'falten_dub'       # també els no confirmats (MusicBrainz no responia)
+        if not d.get(clau):
             if d.get('falten_altra') and d.get('falt_c') != d.get('carpeta'):
                 d.pop('falten_altra', None)
                 canvi += 1
@@ -2034,13 +2035,14 @@ def falten_en_altra_carpeta(discs, mtimes):
             if x is d or len(nt) < 3 or len(ntx) < 3 or not (nt in ntx or ntx in nt):
                 continue
             tx = [t[1] for t in x.get('temes') or [] if len(t) > 1 and NT(t[1])]
-            hi_son = [u for u in d['falten'] if any(comu.tema_igual(u, t) for t in tx)]
-            if len(hi_son) >= 2 or (hi_son and len(hi_son) == len(d['falten'])):
-                d['falten'] = [u for u in d['falten'] if u not in hi_son]
+            hi_son = [u for u in d[clau] if any(comu.tema_igual(u, t) for t in tx)]
+            if len(hi_son) >= 2 or (hi_son and len(hi_son) == len(d[clau])):
+                d[clau] = [u for u in d[clau] if u not in hi_son]
                 d['falten_altra'] = {'c': x['carpeta'], 't': hi_son}
-                if not d['falten']:
-                    d.pop('falten', None)
-                    d.pop('falt_f2', None)
+                if not d[clau]:
+                    d.pop(clau, None)
+                    if clau == 'falten':
+                        d.pop('falt_f2', None)
                 canvi += 1
                 break
     return canvi
@@ -5270,14 +5272,27 @@ def marca_falten(d, temes_dg, base=None):
         bons = [k for k, ts in per_disc.items()
                 if len(comu.aparella_temes(meus, [t.get('titol') for t in ts])) >= max(3, 0.8 * len(meus))
                 and len(meus) >= 0.8 * len(ts) and len(meus) <= len(ts) + 1]
+        if len(bons) > 1 and len({frozenset(comu.NT(t.get('titol')) for t in per_disc[k]) for k in bons}) == 1:
+            bons = bons[:1]         # discos amb els mateixos temes (CD i DVD, estèreo i mono): qualsevol val
         if len(bons) == 1:
             k = bons[0]
-            for kk, ts in per_disc.items():
-                for t in ts if kk != k else []:
+            # cada tema del disc original compta un sol cop (el disc 3 en directe repeteix els títols del disc 1), i
+            # no compta el que ja és al disc de la carpeta (dos discos amb els mateixos temes: CD i DVD)
+            propis = {comu.NT(m) for m in meus} | {comu.NT(t.get('titol')) for t in per_disc[k]}
+            cal = {}
+            for b in base:
+                if comu.NT(b) not in propis:
+                    cal[comu.NT(b)] = cal.get(comu.NT(b), 0) + 1
+            for kk in sorted(per_disc):
+                for t in per_disc[kk] if kk != k else []:
                     u = t.get('titol')
-                    if any(comu.NT(u) == comu.NT(m) for m in meus):
+                    if comu.NT(u) in propis:
                         continue
-                    (altres_orig if any(comu.NT(u) == comu.NT(b) for b in base) else altres_extra).append(u)
+                    if cal.get(comu.NT(u)):
+                        cal[comu.NT(u)] -= 1
+                        altres_orig.append(u)
+                    else:
+                        altres_extra.append(u)
             seus_t = per_disc[k]
             seus = [t.get('titol') for t in seus_t]
             d['disc_ed'] = {'n': k, 'de': len(per_disc)}
@@ -5752,6 +5767,11 @@ def revisa_falten(n=150):
                 d['falt_c'] = d.get('carpeta')
                 if not fv:
                     d.pop('falt_v', None)       # MusicBrainz no ha respost: es tornarà a mirar
+                    if d.get('falten'):
+                        # 29/12/2026: un avís ja confirmat no passa a «no confirmat» perquè MusicBrainz no respon
+                        # aquesta nit (el botó «Falten cançons» es buidava): es queda com estava
+                        n_falten += 1
+                        continue
                 for k, v in (('falten_dub', dubtosos), ('falt_f2', f2), ('disc_ed', disc_ed)):
                     if v:
                         d[k] = v
