@@ -45,6 +45,10 @@ carpeta('Grup D - 2002 - Disc D', D)
 E2 = ['Grup E - Disc E - %02d - Tema %d.mp3' % (i, i) for i in range(1, 6)]
 carpeta('Grup E - 2001 - Disc E', E2)
 carpeta('Grup E - 2002 - Disc E', E2)
+# 4b) totes dues amb fitxa i la mateixa edició de Discogs (Buckcherry «Fifteen» 2005/2006): una sola fitxa, la de la nota
+H = ['Grup H - Disc H - %02d - Cançó %d.mp3' % (i, i) for i in range(1, 7)]
+carpeta('Grup H - 2005 - Disc H', H)
+carpeta('Grup H - 2006 - Disc H', H)
 # 5) només 2 arxius
 F = ['Grup F - Single - 01 - Un.mp3', 'Grup F - Single - 02 - Dos.mp3']
 carpeta('Grup F - 2010 - Single', F)
@@ -59,13 +63,18 @@ for nom in ('Grup G - 1999 - Doble', 'Grup G - 2000 - Doble'):
 C.desa('ignorats.json', {'artistes': [], 'discos': [], 'carpetes': ['Grup A - 2005 - Disc A']})
 discs = [{'id': 'a', 'carpeta': 'Grup A - 2004 - Disc A'}, {'id': 'b', 'carpeta': 'Grup B - 1990 - Disc B'},
          {'id': 'e1', 'carpeta': 'Grup E - 2001 - Disc E'}, {'id': 'e2', 'carpeta': 'Grup E - 2002 - Disc E'},
+         {'id': 'h1', 'carpeta': 'Grup H - 2005 - Disc H', 'discogs_release': 11, 'titol': 'Disc H', 'temes': [[1, 'Cançó 1', '', '', 0, 0, 1]]},
+         {'id': 'h2', 'carpeta': 'Grup H - 2006 - Disc H', 'discogs_release': 11, 'titol': 'Disc H', 'classificacio': '9', 'temes': [[1, 'Cançó 1', '', '', 0, 0, 0]]},
          {'id': 'f', 'carpeta': 'Grup F - 2010 - Single'}, {'id': 'g', 'carpeta': 'Grup G - 2000 - Doble'}]
 mtimes = {e.name: e.stat().st_mtime for e in os.scandir(nas) if e.is_dir()}
 informe = []
 n = C.treu_carpetes_bessones(discs, nas, mtimes, informe)
 pap = os.path.join(nas, f'.Paperera duplicats {C.AVUI}')
 hi = lambda c: os.path.isdir(os.path.join(nas, c))
-comprova(n == 2, f'2 carpetes bessones mogudes (n={n})')
+comprova(n == 3, f'3 carpetes bessones mogudes (n={n})')
+comprova(not hi('Grup H - 2005 - Disc H') and hi('Grup H - 2006 - Disc H') and [d['id'] for d in discs if d['id'].startswith('h')] == ['h2'],
+         'dues fitxes de la mateixa edició amb carpetes idèntiques: es queda la fitxa amb la nota i la seva carpeta')
+comprova(next(d for d in discs if d['id'] == 'h2')['temes'][0][6] == 1, 'la ★ de la fitxa que marxa passa a la que es queda')
 comprova(not hi('Grup A - 2005 - Disc A') and os.path.isdir(os.path.join(pap, 'Grup A - 2005 - Disc A')) and hi('Grup A - 2004 - Disc A'),
          'la còpia amb el nom vell va a la paperera i es queda la de la fitxa')
 comprova('Grup A - 2005 - Disc A' not in C.llegeix('ignorats.json', {}).get('carpetes', []), 'treta d\'ignorats.carpetes')
@@ -83,8 +92,8 @@ syno = os.path.join(tmp, 'syno')
 os.makedirs(os.path.join(syno, 'log'))
 comu.SYNO = syno
 lg = os.path.join(syno, 'log', 'daemon.log')
-ENGEGA = "2026-12-28T15:41:24 (24744:36380) [NOTE] main.cpp(502): ===== Synology Drive Client Daemon (build-17894, x64 build) is now running in the background =====\n"
-FEINA = "2026-12-28T15:51:14 (24744:23316) [INFO] download-remote-handler.cpp(1073): Worker (25598): Prepare placeholder\n"
+ENGEGA = f"2026-12-28T15:41:24 ({os.getpid()}:36380) [NOTE] main.cpp(502): ===== Synology Drive Client Daemon (build-17894, x64 build) is now running in the background =====\n"
+FEINA = f"2026-12-28T15:51:14 ({os.getpid()}:23316) [INFO] download-remote-handler.cpp(1073): Worker (25598): Prepare placeholder\n"
 PARA = ("2026-12-28T15:01:52 (38216:39756) [INFO] daemon-impl.cpp(849): unlink daemon\n"
         "2026-12-28T15:01:52 (38216:39756) [INFO] worker_mgr.cpp(57): WorkerManager: stop all worker\n"
         "2026-12-28T15:01:52 (38216:39756) [INFO] filter-db.cpp(142): FilterDB has been deinitialzed\n")
