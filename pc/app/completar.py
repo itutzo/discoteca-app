@@ -5948,9 +5948,16 @@ def revisa_falten(n=150):
                     d.pop('falt_v', None)       # MusicBrainz no ha respost: es tornarà a mirar
                     if d.get('falten'):
                         # 29/12/2026: un avís ja confirmat no passa a «no confirmat» perquè MusicBrainz no respon
-                        # aquesta nit (el botó «Falten cançons» es buidava): es queda com estava
-                        n_falten += 1
-                        continue
+                        # aquesta nit (el botó «Falten cançons» es buidava): es queda, però només els temes que el
+                        # càlcul d'ara també troba a faltar (confirmats o no): un tema que ara sí que s'aparella amb
+                        # un arxiu de la carpeta («Sadness» = «A Little Sadness», Porno For Pyros) surt de l'avís
+                        ara = {comu.NT(u) for u in (falten or []) + (dubtosos or [])}
+                        queden = [u for u in d['falten'] if comu.NT(u) in ara]
+                        if queden:
+                            d['falten'] = queden
+                            n_falten += 1
+                            continue
+                        d.pop('falten', None)
                 for k, v in (('falten_dub', dubtosos), ('falt_f2', f2), ('disc_ed', disc_ed)):
                     if v:
                         d[k] = v
