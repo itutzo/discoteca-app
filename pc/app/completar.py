@@ -1231,7 +1231,41 @@ def copies_arxius(d, arrel):
                     continue        # dos arxius amb el format: ho decideix la regla de dalt o no es toca
                 bo = amb_f[0] if amb_f else max((f for f, _ in g), key=lambda f: (N(f).startswith(N(art)), len(f), f))
                 out += [(os.path.join(root, f), os.path.join(root, bo)) for f, _ in g if f != bo]
+        # sempre es queda la còpia de més qualitat (norma de l'Ignasi, 29/12/2026): dos arxius del mateix format amb el
+        # mateix número de pista i el mateix títol (o el mateix amb la cua d'una còpia: «06 Steppin Away 1», «09 Sister
+        # Tease (1)») i mida diferent són el mateix tema baixat dues vegades: es queda el més gros i l'altre va a la
+        # paperera; el que es queda agafa el nom sense la cua. Tercer element: el nom que ha de tenir el que es queda.
+        ja = {x[0] for x in out} | {x[1] for x in out}
+        per_num = {}
+        for (mida, ext), fs in grups.items():
+            for f, _t in fs:
+                x = lax(f)
+                if x and x[1] and os.path.join(root, f) not in ja:
+                    per_num.setdefault((ext, x[0]), []).append((f, x[1], mida))
+        for g in per_num.values():
+            if len(g) < 2 or len({m_ for _, _, m_ in g}) != len(g):
+                continue
+            cds_g = {int(x.group(1)) for f, _, _ in g for x in [re.search(r'\b(?:CD|Disc|Disco|Disk)\s*(\d{1,2})\b', f, re.I)] if x}
+            if len(cds_g) > 1:
+                continue
+            curt = min((t_ for _, t_, _ in g), key=len)
+            if any(t_ != curt and not re.fullmatch(re.escape(curt) + r'\d', t_) for _, t_, _ in g):
+                continue        # títols diferents: poden ser dos temes; no es toca
+            bo = max(g, key=lambda x: x[2])[0]
+            net = min((f for f, t_, _ in g if t_ == curt), key=len)
+            out += [(os.path.join(root, f), os.path.join(root, bo), os.path.join(root, net)) for f, _, _ in g if f != bo]
     return out
+
+
+def bitrate_de_nou(d):
+    """Els arxius de la carpeta han canviat per uns de més qualitat: el bitrate de la fitxa es torna a calcular
+    sempre, també si era de l'Access o escrit a mà (norma de l'Ignasi, 29/12/2026: «hi haurà que actualitzar el
+    bitrate a totes les fitxes on es modifiqui»); el d'abans, si no era del programa, queda a `bitrate_abans`."""
+    if d.get('bitrate'):
+        if 'bitrate' not in (d.get('auto') or []):
+            d.setdefault('bitrate_abans', d['bitrate'])
+        d.pop('bitrate', None)
+    d.pop('br', None)
 
 
 def treu_copies_arxius(discs, arrel, mtimes, forca=False):
@@ -1249,7 +1283,9 @@ def treu_copies_arxius(discs, arrel, mtimes, forca=False):
                                                    for f in fs):
             continue
         n = 0
-        for f, bo in copies_arxius(d, arrel):
+        qualitat = False
+        for x_ in copies_arxius(d, arrel):
+            f, bo = x_[:2]
             desti = os.path.join(paperera, os.path.relpath(f, arrel))
             try:
                 os.makedirs(os.path.dirname(desti), exist_ok=True)
@@ -1262,6 +1298,14 @@ def treu_copies_arxius(discs, arrel, mtimes, forca=False):
                 n = -1
                 break
             n += 1
+            if len(x_) > 2:         # es queda la de més qualitat, amb el nom net (sense la cua de la còpia)
+                qualitat = True
+                if x_[2] != bo and not os.path.exists(x_[2]):
+                    try:
+                        os.rename(bo, x_[2])
+                        bo = x_[2]
+                    except OSError:
+                        pass
             try:
                 with open(os.path.join(comu.DADES, f'duplicats_moguts_{AVUI}.txt'), 'a', encoding='utf-8') as r:
                     r.write(f'{datetime.datetime.now():%H:%M:%S}\tarxiu repetit\t{os.path.relpath(f, arrel)}'
@@ -1272,6 +1316,8 @@ def treu_copies_arxius(discs, arrel, mtimes, forca=False):
             log(f'  NAS: {n} arxius repetits de «{c}» moguts a «.Paperera duplicats {AVUI}»')
             mtimes[c] = os.stat(os.path.join(arrel, c)).st_mtime
             moguts += n
+            if qualitat:
+                bitrate_de_nou(d)
         if n >= 0:
             d['dup_m'] = mtimes[c]
             canvi += 1
@@ -1803,8 +1849,7 @@ def treu_carpetes_repetides(discs, arrel, mtimes, informe):
             for k in ('fmt_m', 'dup_m', 'dfm_m', 'nas_m', 'sup_m', 'br'):
                 d.pop(k, None)
             # el bitrate era el dels arxius de l'altra carpeta: es torna a calcular (29/12/2026, Circus Diablo)
-            if d.get('bitrate') and 'bitrate' in (d.get('auto') or []):
-                d.pop('bitrate', None)
+            bitrate_de_nou(d)
         ig['carpetes'] = [x for x in ig.get('carpetes', []) if x != c]
         canvi += 1
         log(f'  NAS: «{c}» i «{cd}» són el mateix disc: «{fora}» moguda a «.Paperera duplicats {AVUI}» '
@@ -2075,11 +2120,7 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
         if not b.get('rellegeix') and b.get('temes'):
             afegeix_temes_nous(b, ruta_c)
         # el bitrate era el dels arxius vells: es torna a calcular amb els nous (el d'abans queda a `bitrate_abans`)
-        if b.get('bitrate'):
-            if 'bitrate' not in auto:
-                b.setdefault('bitrate_abans', b['bitrate'])
-            b.pop('bitrate', None)
-        b.pop('br', None)
+        bitrate_de_nou(b)
         for k in ('fmt_m', 'nas_m', 'nas_t', 'falten', 'falt_rev', 'extres_ed', 'dup_m', 'dfm_m', 'sup_m',
                   'ver_rev', 'ver_m', 'tcor_rev'):
             b.pop(k, None)
