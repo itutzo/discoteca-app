@@ -200,4 +200,29 @@ for ordre in (alf, alf[:11] + ['Roi', 'Roi (Reprise)'] + alf[13:], list(reversed
     tits = [t[1] for t in d['temes']]
     comprova(tits.count('Roi') == 1 and tits.count('Roi (Reprise)') == 1 and len(set(tits)) == 15, 'correcció de temes: «Roi» i «Roi (Reprise)» es queden cadascun el seu títol')
 
+# 14. un any tornat: la carpeta només torna si l'any que porta l'hi havia posat el programa (registre)
+with open(os.path.join(tmp, 'anys_corregits.txt'), 'w', encoding='utf-8') as f:
+    f.write('2026-12-29\t901\tFacelift\t1990\t1998\ttornat (Discogs 1990)\n2026-12-29\t902\tAlpha\t2018\t2007\ttornat (Discogs 2018)\n')
+with open(comu.REGISTRE if os.path.basename(comu.REGISTRE) == 'registre.txt' else os.path.join(tmp, 'registre.txt'), 'a', encoding='utf-8') as f:
+    f.write("2026-12-28 15:40:51   NAS: carpeta «Sevendust - 2007 - Alpha» reanomenada a «Sevendust - 2018 - Alpha» (any de l'original, 2018)\n")
+carpeta('Alice In Chains - 1990 - Facelift', ['Alice In Chains - Facelift - 01 - We Die Young.mp3'])
+carpeta('Sevendust - 2018 - Alpha', ['Sevendust - Alpha - 01 - Deathstar.mp3'])
+d1 = {'id': 901, 'artista': 'a2', 'titol': 'Facelift', 'any': '1998', 'carpeta': 'Alice In Chains - 1990 - Facelift', 'fonts': {'Discogs': 'x'}, 'discogs_release': 2, 'temes': []}
+d2 = {'id': 902, 'artista': 'a3', 'titol': 'Alpha', 'any': '2007', 'carpeta': 'Sevendust - 2018 - Alpha', 'fonts': {'Discogs': 'x'}, 'discogs_release': 3, 'temes': []}
+C.guardia_carpetes([d1, d2], nas, {d1['carpeta']: 1, d2['carpeta']: 1}, {'a2': 'Alice In Chains', 'a3': 'Sevendust'}, [])
+comprova(d1['carpeta'] == 'Alice In Chains - 1990 - Facelift', 'any tornat: una carpeta que ja portava aquell any abans del programa no es toca (Facelift)')
+comprova(d2['carpeta'] == 'Sevendust - 2007 - Alpha', "any tornat: la carpeta que el programa havia canviat torna a l'any d'abans (Alpha)")
+
+# 15. desar des de la pàgina: els temes amb una altra forma (6 o 7 columnes) o l'any com a número no són canvis teus
+fresc = {'id': 1, 'any': '1994', 'notes': '', 'temes': [['1', 'Wiser Time', '', '', 0, 0, 0]], 'suport': 'mp3, cd'}
+base = {'id': 1, 'any': 1995, 'notes': '', 'temes': [['1', 'Wister Time', '', '', 0, 0, 0]], 'suport': 'cd, mp3'}
+rec = {'id': 1, 'any': '1995', 'notes': 'meva', 'temes': [['1', 'Wister Time', '', '', 0, 0]], 'suport': 'mp3, cd'}
+r = comu.fusiona_desada(fresc, rec, base)
+comprova(r['notes'] == 'meva' and r['temes'][0][1] == 'Wiser Time' and r['any'] == '1994', 'desar una nota no desfà les correccions del programa (temes, any)')
+
+# 16. «CD1 - 01 - Intro» i «CD2 - 01 - Intro» de la mateixa mida no són còpies
+c = 'Grup - 2002 - Dos Discos'
+carpeta(c, [(5000, 'CD1 - 01 - Intro.mp3'), (5000, 'CD2 - 01 - Intro.mp3')])
+comprova(not C.copies_arxius({'carpeta': c, 'temes': []}, nas), 'mateix número a dos discos diferents: no són còpies')
+
 print('\nTOT OK' if not MAL else f'\n{len(MAL)} MAL')

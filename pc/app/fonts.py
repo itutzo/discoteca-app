@@ -919,7 +919,9 @@ def mb_edicions_temes(rg_id):
     amb una segona font (29/12/2026)."""
     if rg_id in _MB_EDS:
         return _MB_EDS[rg_id]
-    r = _mb('/release', **{'release-group': rg_id, 'inc': 'recordings', 'status': 'official', 'limit': 25}) or {}
+    r = _mb('/release', **{'release-group': rg_id, 'inc': 'recordings', 'status': 'official', 'limit': 25})
+    if r is None:
+        raise OSError('MusicBrainz no respon')      # no es desa: es tornarà a provar (una resposta buida sí que es desa)
     rels = sorted(r.get('releases') or [], key=lambda x: (not x.get('date'), x.get('date') or ''))
     out = []
     for rel in rels:

@@ -436,6 +436,10 @@ def aparella_tots(meus, seus):
     return par if len(par) == len(meus) else {}
 
 
+def fa_dies(n):
+    return (datetime.date.today() - datetime.timedelta(days=n)).isoformat()
+
+
 def desa_ordre_dg(d, temes_dg):
     """Si la carpeta del disc té arxius sense el format (camp `fmt_pend`, del guardià), desa a la fitxa l'ordre dels
     temes del disc de Discogs (`ordre_dg`), perquè el guardià pugui posar el número de pista als arxius que no en
@@ -1215,6 +1219,10 @@ def copies_arxius(d, arrel):
             for g in per_num.values():
                 if len(g) < 2:
                     continue
+                # «CD1 - 01 - Intro» i «CD2 - 01 - Intro»: de discos diferents, no són còpies
+                cds_g = {int(x.group(1)) for f, _ in g for x in [re.search(r'\b(?:CD|Disc|Disco|Disk)\s*(\d{1,2})\b', f, re.I)] if x}
+                if len(cds_g) > 1:
+                    continue
                 t0 = g[0][1]
                 if any(t_ != t0 and SequenceMatcher(None, t_, t0).ratio() < 0.85 for _, t_ in g):
                     continue
@@ -1430,6 +1438,28 @@ def anys_tornats():
     return out
 
 
+def carpetes_any_programa():
+    """{carpeta d'ara: any que portava abans} de les carpetes a les quals el PROGRAMA va canviar l'any (línies del
+    registre «carpeta «A - 1998 - T» reanomenada a «A - 1990 - T» (any de l'original…»). Quan un any torna al d'abans,
+    la carpeta només hi torna si l'any que porta l'hi havia posat el programa: una carpeta que ja portava aquell any
+    (l'Ignasi l'havia anomenat així: «Alice In Chains - 1990 - Facelift» amb fitxa 1998) no es toca (29/12/2026,
+    revisió externa)."""
+    out = {}
+    for nom in ('registre-anterior.txt', 'registre.txt'):
+        try:
+            with open(os.path.join(comu.DADES, nom), encoding='utf-8', errors='replace') as f:
+                for li in f:
+                    if "(any de l'original" not in li:
+                        continue
+                    m_ = re.search(r'carpeta «(.+)» reanomenada a «(.+)» \(any de l\'original', li)
+                    a_ = CARPETA.match(m_.group(1)) if m_ else None
+                    if a_:
+                        out[m_.group(2)] = a_.group(2)
+        except OSError:
+            pass
+    return out
+
+
 def guardia_carpetes(discs, arrel, mtimes, artistes, informe):
     """Carpetes que no tenen el format «Artista - Any - Títol»: si la fitxa ja està identificada i té l'artista,
     l'any i el títol, la carpeta passa a aquest nom (sense dependre de cap marca). També les carpetes amb format
@@ -1438,6 +1468,7 @@ def guardia_carpetes(discs, arrel, mtimes, artistes, informe):
     canvis ha fet."""
     canvi = 0
     tornats = anys_tornats()
+    any_prog = carpetes_any_programa() if tornats else {}
     for d in discs:
         c = d.get('carpeta')
         if c not in mtimes:
@@ -1449,7 +1480,8 @@ def guardia_carpetes(discs, arrel, mtimes, artistes, informe):
         m = CARPETA.match(c)
         art_nom = artistes.get(str(d.get('artista')), '')
         any_f = str(d.get('any') or '').strip()
-        any_cal = bool(m) and (d.get('any_ok') and any_f == d['any_ok'] or any_f and tornats.get(str(d.get('id'))) == any_f) \
+        any_cal = bool(m) and (d.get('any_ok') and any_f == d['any_ok'] or any_f and tornats.get(str(d.get('id'))) == any_f
+                                and (any_prog.get(c) == any_f or d.get('carp_any') == any_f)) \
             and m.group(2) != any_f
         # «… - Welcome To The Cruel World [Album]»: l'etiqueta del tipus de disc no és del títol (29/12/2026)
         tit3 = m.group(3).strip() if m else ''
@@ -1469,6 +1501,8 @@ def guardia_carpetes(discs, arrel, mtimes, artistes, informe):
                 log(f'  NAS: ara no puc reanomenar «{c}» ({e}); s\'hi tornarà a provar')
                 informe.append(f'Carpeta amb l\'any equivocat: «{c}» (no s\'ha pogut reanomenar: {e})')
                 continue
+            if any_cal:
+                d['carp_any'] = m.group(2)      # l'any que portava la carpeta abans que el programa el canviés
             d['carpeta'] = nou
             mtimes[nou] = mtimes.pop(c)
             canvi += 1
@@ -1695,8 +1729,10 @@ def treu_carpetes_repetides(discs, arrel, mtimes, informe):
     # per sempre): també les carpetes sense fitxa que fa 10 minuts que no canvien (la còpia ja ha acabat)
     de_fitxa = {d.get('carpeta') for d in discs}
     ara = time.time()
-    ignorades += [c for c in mtimes if c not in de_fitxa and c not in ignorades and not c.startswith('.')
-                  and N(c) not in VARIOS and ara - mtimes[c] > 600]
+    sense_fitxa = {c for c in mtimes if c not in de_fitxa and c not in ignorades and not c.startswith('.')
+                   and N(c) not in VARIOS and ara - mtimes[c] > 600}
+    ignorades += sorted(sense_fitxa)
+    artistes_r = llegeix('artistes.json', {}) if sense_fitxa else {}
     if not ignorades:
         return 0
     per_temes, claus_fitxa = {}, {}
@@ -1727,6 +1763,15 @@ def treu_carpetes_repetides(discs, arrel, mtimes, informe):
                 except OSError:
                     per_temes[cd] = []
             if len(per_temes[cd]) == len(temes_c) and temes_equivalents(per_temes[cd], temes_c):
+                if c in sense_fitxa:
+                    # una carpeta sense fitxa que ningú ha mirat encara: només si el seu nom porta el grup o el títol
+                    # del disc, i no si una de les dues és «(Live)»/«(Demo)» i l'altra no (revisió externa 29/12/2026)
+                    art_d = artistes_r.get(str(d.get('artista')), '')
+                    nt_d, na_d = NT(d.get('titol') or ''), N(comu.nom_net(art_d, artista=True)[0])
+                    marca = lambda ts: sum(1 for t in ts if re.search(r'[\(\[][^\)\]]*\b(?:live|demo|directe|directo|acoustic|remix)\b', str(t[1]), re.I))
+                    if not ((len(nt_d) >= 3 and nt_d in NT(c)) or (len(na_d) >= 3 and na_d in N(c))) \
+                            or (marca(temes_c) > len(temes_c) / 2) != (marca(per_temes[cd]) > len(temes_c) / 2):
+                        continue
                 candidats.append(d)
         if len(candidats) != 1:
             if candidats:
@@ -2120,6 +2165,7 @@ def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
         return desti
     nums = lambda ts: {(t[3], t[0]) for t in ts if t[0]}
     fetes = set()
+    claus_b = {}
     for c in sorted(noves):
         if c in fetes or c not in mtimes:
             continue
@@ -2130,16 +2176,23 @@ def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
         nets_x = comu.temes_nets([t[1] for t in tx])[0]
         if not nets_x:
             continue
-        nc = N(c)
+        nc, ntc = N(c), NT(c)
+        nt_x = NT(x.get('titol')) if x is not None else None
         trobades = []
         for b in bones:
             cb = b['carpeta']
             if cb == c or cb in fetes or b is x:
                 continue
-            art_b = artistes.get(str(b.get('artista')), '')
-            mateix_titol = x is not None and str(x.get('artista')) == str(b.get('artista')) and NT(x.get('titol')) == NT(b['titol'])
-            lligam = mateix_titol or (len(NT(b['titol'])) >= 3 and NT(b['titol']) in NT(c)) \
-                or (len(N(art_b)) >= 3 and N(comu.nom_net(art_b, artista=True)[0]) in nc) \
+            # les claus de cada fitxa bona es calculen un sol cop (abans, a cada carpeta × fitxa: 25 s de guardià;
+            # revisió de rendiment del 29/12/2026)
+            kb = claus_b.get(id(b))
+            if kb is None:
+                art_ = artistes.get(str(b.get('artista')), '')
+                kb = claus_b[id(b)] = (art_, NT(b['titol']), N(comu.nom_net(art_, artista=True)[0]) if len(N(art_)) >= 3 else '')
+            art_b, nt_b, na_b = kb
+            mateix_titol = x is not None and str(x.get('artista')) == str(b.get('artista')) and nt_x == nt_b
+            lligam = mateix_titol or (len(nt_b) >= 3 and nt_b in ntc) \
+                or (bool(na_b) and na_b in nc) \
                 or (x is not None and str(x.get('artista')) == str(b.get('artista')))
             if not lligam:
                 continue
@@ -5053,7 +5106,9 @@ def marca_falten(d, temes_dg, base=None):
         if eds:
             eds = [[t for t in e if NT(t) and not tema_de_farciment(t)] for e in eds]
             eds = [e for e in eds if e]
-            sencera = any(len(comu.aparella_temes(e, meus)) == len(e) for e in eds)
+            llarga = max(len(e) for e in eds) if eds else 0
+            # una edició curta (un promo de 2 temes) no val com a «disc sencer»: almenys el 80 % de la més llarga
+            sencera = any(len(e) >= 0.8 * llarga and len(comu.aparella_temes(e, meus)) == len(e) for e in eds)
             if sencera:
                 extres, falten = extres + falten, []
             elif eds:
@@ -5064,7 +5119,7 @@ def marca_falten(d, temes_dg, base=None):
         else:
             dubtosos, falten = falten, []
             d.pop('falt_f2', None)
-            if m_rg:
+            if m_rg and eds is None:
                 d.pop('falt_v', None)       # MusicBrainz no ha respost: es tornarà a mirar
     if dubtosos:
         d['falten_dub'] = dubtosos[:30]
@@ -5329,9 +5384,9 @@ def revisa_falten(n=150):
                               # la fitxa ara apunta a una altra carpeta (disc descarregat de nou, The Bones, 29/12/2026)
                               or d.get('falten') and d.get('falt_c') != d.get('carpeta'))
         or d.get('tcor_v') != TCOR_VERSIO
-        or d.get('fmt_pend') and not d.get('ordre_dg') and d.get('ordre_rev') != AVUI)]
+        or d.get('fmt_pend') and not d.get('ordre_dg') and str(d.get('ordre_rev') or '') < fa_dies(30))]
     # primer les carpetes amb arxius sense format (els cal l'ordre de Discogs) i els que ja avisen (29/12/2026)
-    cua.sort(key=lambda d: (not (d.get('fmt_pend') and not d.get('ordre_dg')), not (d.get('falten') or d.get('falten_dub'))))
+    cua.sort(key=lambda d: (not (d.get('fmt_pend') and not d.get('ordre_dg') and str(d.get('ordre_rev') or '') < fa_dies(30)), not (d.get('falten') or d.get('falten_dub'))))
     cua = cua[:n]
     if not cua:
         return 0
