@@ -349,9 +349,43 @@ def reprograma_tasca():
         log(f'No s\'ha pogut reprogramar la tasca diària: {e!r}')
 
 
+def vigila_carpetes_noves(cada=600, quiet=600):
+    """Discos copiats a Mi Musica (29/12/2026, Ignasi: «no els reconeixia o llegia al NAS»): abans només es llegien a
+    la tasca de les 14:30 o amb un botó, i els copiats a la tarda no apareixien fins a la nit. Mentre la Discoteca és
+    oberta, cada 10 minuts es mira la llista de carpetes (només els noms, no s'obre res) i, si n'hi ha alguna que no
+    és de cap fitxa ni ignorada i fa 10 minuts que no canvia (la còpia ja ha acabat), es llança `completar.py --mode
+    nous` (llegir el NAS, ajuntar, completar els discos nous i el guardià), si no hi ha cap altre procés treballant.
+    Cada carpeta només fa llançar el procés una vegada per sessió."""
+    vistes = set()
+    while True:
+        time.sleep(cada)
+        try:
+            arrel = comu.config().get('carpeta_musica', r'C:\SynologyMusic\Mi Musica')
+            if not os.path.isdir(arrel) or (proces['p'] and proces['p'].poll() is None):
+                continue
+            with BLOC:
+                discs = llegeix('discs.json', [])
+                ig = llegeix('ignorats.json', {})
+            conegudes = {d.get('carpeta') for d in discs} | set(ig.get('carpetes', []))
+            ara = time.time()
+            noves = [e.name for e in os.scandir(arrel) if e.is_dir() and not e.name.startswith('.')
+                     and e.name not in conegudes and e.name not in vistes and ara - e.stat().st_mtime > quiet]
+            if not noves:
+                continue
+            vistes.update(noves)
+            log(f'Carpetes noves a Mi Musica ({len(noves)}: {"; ".join(noves[:5])}{" …" if len(noves) > 5 else ""}): '
+                f'es llegeixen i es completen ara')
+            proces['p'] = subprocess.Popen(
+                [sys.executable, os.path.join(os.path.dirname(__file__), 'completar.py'), '--mode', 'nous'],
+                creationflags=0x08000000 if os.name == 'nt' else 0)
+        except Exception as e:
+            log(f'Vigilant carpetes noves: error {e!r}')
+
+
 def main():
     importar_caratules_inicials()
     threading.Thread(target=reprograma_tasca, daemon=True).start()
+    threading.Thread(target=vigila_carpetes_noves, daemon=True).start()
     try:
         srv = Servidor(('127.0.0.1', PORT), Handler)
         SERVIDOR['srv'] = srv

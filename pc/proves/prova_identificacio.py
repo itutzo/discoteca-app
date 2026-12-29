@@ -206,6 +206,9 @@ CASOS = [
     ('Barenaked Recess', 'Barenaked Ladies - 1991 - Barenaked Recess', 'Barenaked Ladies', 'Barenaked Recess'),
     # 27/12/2026, discos incomplets: disc de versions amb el grup original darrere de cada tema i 7 dels 10 temes
     ('Cardboard Vampyres - 2004 - Live In New York', 'Cardboard Vampyres - 2004 - Live In New York', 'Cardboard Vampyres', None),
+    # 29/12/2026: discos descarregats de nou (CD amb 83 pistes de silenci; arxius sense número de pista)
+    ('Kerosene Hat (1993)', 'Cracker - 1993 - Kerosene Hat', 'Cracker', 'Kerosene Hat'),
+    ('Last Splash', 'Breeders, The - 1993 - Last Splash', 'Breeders, The', 'Last Splash'),
     ('Thelonious Monk Quartet With John Coltrane - 1957 - Thelonius Monk Quartet With John Coltrane At Caranje Hall',
      'Thelonious Monk Quartet With John Coltrane - 1957 - Thelonius Monk Quartet With John Coltrane At Caranje Hall',
      'Thelonious Monk Quartet With John Coltrane', None),
