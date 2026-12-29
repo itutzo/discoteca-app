@@ -59,7 +59,7 @@ mtimes = {e.name: e.stat().st_mtime for e in os.scandir(nas) if e.is_dir()}
 informe = []
 C.desa('artistes.json', {'1': 'Mojo Monkeys', '2': 'Marc Broussard', '3': 'Grup'})
 n = C.ajunta_carpetes_partides(discs, nas, mtimes, informe)
-pap = os.path.join(nas, f'.Paperera duplicats {C.AVUI}')
+pap = os.path.join(tmp, f'Paperera duplicats {C.AVUI}')
 ids = {d['id'] for d in discs}
 musica = lambda c: sorted(x for x in os.listdir(os.path.join(nas, c)) if not x.endswith('.jpg'))
 comprova(len(musica('Mojo Monkeys - 1999 - Hang')) == 11, 'Hang: els 5 temes que faltaven passen a la carpeta bona (11 temes)')

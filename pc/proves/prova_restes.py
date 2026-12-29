@@ -59,7 +59,7 @@ discs = [
 mtimes = {e.name: e.stat().st_mtime for e in os.scandir(nas) if e.is_dir()}
 informe = []
 n = C.treu_carpetes_buides(discs, nas, mtimes, informe)
-pap = os.path.join(nas, f'.Paperera duplicats {C.AVUI}')
+pap = os.path.join(tmp, f'Paperera duplicats {C.AVUI}')
 comprova(os.path.isdir(os.path.join(pap, 'GRUP S - SECOND SUN (2016)')) and os.path.isdir(os.path.join(nas, 'Grup S - 2016 - Second Sun')),
          'Carpeta amb només la caràtula i la llista: a la paperera de duplicats; el disc es queda')
 comprova(os.path.isdir(os.path.join(pap, 'Carpeta buida vella')), 'Carpeta buida: a la paperera')

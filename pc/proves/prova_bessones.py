@@ -69,7 +69,7 @@ discs = [{'id': 'a', 'carpeta': 'Grup A - 2004 - Disc A'}, {'id': 'b', 'carpeta'
 mtimes = {e.name: e.stat().st_mtime for e in os.scandir(nas) if e.is_dir()}
 informe = []
 n = C.treu_carpetes_bessones(discs, nas, mtimes, informe)
-pap = os.path.join(nas, f'.Paperera duplicats {C.AVUI}')
+pap = os.path.join(tmp, f'Paperera duplicats {C.AVUI}')
 hi = lambda c: os.path.isdir(os.path.join(nas, c))
 comprova(n == 3, f'3 carpetes bessones mogudes (n={n})')
 comprova(not hi('Grup H - 2005 - Disc H') and hi('Grup H - 2006 - Disc H') and [d['id'] for d in discs if d['id'].startswith('h')] == ['h2'],

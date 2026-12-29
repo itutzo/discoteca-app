@@ -1260,6 +1260,16 @@ def copies_arxius(d, arrel):
 CAMI_MAX = 235
 
 
+def carpeta_paperera(arrel):
+    """La paperera de duplicats d'avui. 29/12/2026 (ordre de l'Ignasi: «fes la paperera que proposes»): ja no és
+    «Mi Musica\\.Paperera duplicats <data>» sinó «Paperera duplicats <data>» AL COSTAT de «Mi Musica» (a
+    C:\\SynologyMusic), sense el punt. El Synology Drive no puja al NAS cap carpeta que comenci amb un punt: moure-hi
+    un arxiu l'esborrava del NAS i la còpia quedava només al PC (334 arxius «a demanda» van quedar com a marcadors
+    buits). Ara la paperera també és al NAS (per al NAS és un canvi de lloc, no es torna a pujar res) i, com que és
+    fora de «Mi Musica», el programa no la llegeix com a discos."""
+    return os.path.join(os.path.dirname(os.path.normpath(arrel)), f'Paperera duplicats {AVUI}')
+
+
 def desti_paperera(paperera, rel, origen):
     """On va un arxiu o una carpeta dins de «.Paperera duplicats <data>», sense passar mai del límit de camins de
     Windows (260 caràcters): el Synology Drive no puja un moviment amb el camí més llarg («Failed to CreateFile») i
@@ -1309,7 +1319,7 @@ def treu_copies_arxius(discs, arrel, mtimes, forca=False):
     """Norma de l'Ignasi (05/11/2026): tot el que està repetit al NAS es mou a «Mi Musica\\.Paperera duplicats <data>»
     (no s'esborra; ell la revisa abans d'esborrar-la), amb un registre a dades/duplicats_moguts_<data>.txt.
     Només les carpetes que han canviat des de l'última vegada (camp dup_m). Cal que el NAS estigui connectat."""
-    paperera = os.path.join(arrel, f'.Paperera duplicats {AVUI}')
+    paperera = carpeta_paperera(arrel)
     moguts = canvi = 0
     for d in discs:
         c = d.get('carpeta')
@@ -1350,7 +1360,7 @@ def treu_copies_arxius(discs, arrel, mtimes, forca=False):
             except OSError:
                 pass
         if n > 0:
-            log(f'  NAS: {n} arxius repetits de «{c}» moguts a «.Paperera duplicats {AVUI}»')
+            log(f'  NAS: {n} arxius repetits de «{c}» moguts a «Paperera duplicats {AVUI}»')
             mtimes[c] = os.stat(os.path.join(arrel, c)).st_mtime
             moguts += n
             if qualitat:
@@ -1359,7 +1369,7 @@ def treu_copies_arxius(discs, arrel, mtimes, forca=False):
             d['dup_m'] = mtimes[c]
             canvi += 1
     if moguts:
-        log(f'NAS: {moguts} arxius repetits moguts a «Mi Musica\\.Paperera duplicats {AVUI}»')
+        log(f'NAS: {moguts} arxius repetits moguts a «Paperera duplicats {AVUI}»')
     return canvi
 
 
@@ -1426,7 +1436,7 @@ def formats_repetits(d, arrel):
 def treu_formats_repetits(discs, arrel, mtimes):
     """Mou a la paperera de duplicats el format que sobra (vegeu formats_repetits()) i ho apunta al registre.
     Si el suport i el bitrate de la fitxa els havia posat el programa, s'actualitzen."""
-    paperera = os.path.join(arrel, f'.Paperera duplicats {AVUI}')
+    paperera = carpeta_paperera(arrel)
     canvi = 0
     for d in discs:
         c = d.get('carpeta')
@@ -1458,7 +1468,7 @@ def treu_formats_repetits(discs, arrel, mtimes):
             if n > 0:
                 queda = 'flac' if fora == 'mp3' else 'mp3'
                 log(f'  NAS: «{c}» tenia els temes en MP3 i FLAC: {n} arxius {fora.upper()} moguts a '
-                    f'«.Paperera duplicats {AVUI}» (es queda el {queda.upper()})')
+                    f'«Paperera duplicats {AVUI}» (es queda el {queda.upper()})')
                 auto = d.get('auto') or []
                 if 'suport' in auto:
                     L = [x for x in comu.suports(d) if x != fora]
@@ -1710,7 +1720,7 @@ def treu_carpetes_bessones(discs, arrel, mtimes, informe):
         if len(f) >= 3:
             grups.setdefault(f, []).append(c)
     ig = llegeix('ignorats.json', {'artistes': [], 'discos': []})
-    paperera = os.path.join(arrel, f'.Paperera duplicats {AVUI}')
+    paperera = carpeta_paperera(arrel)
     canvi = 0
     for cs in grups.values():
         if len(cs) < 2:
@@ -1761,10 +1771,10 @@ def treu_carpetes_bessones(discs, arrel, mtimes, informe):
             mtimes.pop(fora, None)
             ig['carpetes'] = [x for x in ig.get('carpetes', []) if x != fora]
             canvi += 1
-            log(f'  NAS: «{fora}» té els mateixos arxius que «{queda}» (la de la fitxa): moguda a «.Paperera duplicats {AVUI}»')
+            log(f'  NAS: «{fora}» té els mateixos arxius que «{queda}» (la de la fitxa): moguda a «Paperera duplicats {AVUI}»')
     if canvi:
         desa('ignorats.json', ig)
-        log(f'  NAS: {canvi} carpetes bessones (còpies exactes) mogudes a «Mi Musica\\.Paperera duplicats {AVUI}»')
+        log(f'  NAS: {canvi} carpetes bessones (còpies exactes) mogudes a «Paperera duplicats {AVUI}»')
     return canvi
 
 
@@ -1780,7 +1790,7 @@ def treu_carpetes_buides(discs, arrel, mtimes, informe):
     (vídeo, zip, un àudio d'un format que no coneixem), no es toca. Torna quantes n'ha mogut."""
     de_fitxa = {d.get('carpeta') for d in discs}
     ig = llegeix('ignorats.json', {'artistes': [], 'discos': []})
-    paperera = os.path.join(arrel, f'.Paperera duplicats {AVUI}')
+    paperera = carpeta_paperera(arrel)
     ara = time.time()
     canvi = 0
     for c in list(mtimes):
@@ -1815,7 +1825,7 @@ def treu_carpetes_buides(discs, arrel, mtimes, informe):
             ig['carpetes'] = [x for x in ig['carpetes'] if x != c]
             desa('ignorats.json', ig)
         canvi += 1
-        log(f'  NAS: «{c}» no té cap cançó (només restes d\'una descàrrega): moguda a «.Paperera duplicats {AVUI}»')
+        log(f'  NAS: «{c}» no té cap cançó (només restes d\'una descàrrega): moguda a «Paperera duplicats {AVUI}»')
     return canvi
 
 
@@ -1839,7 +1849,7 @@ def treu_carpetes_repetides(discs, arrel, mtimes, informe):
         return 0
     per_temes, claus_fitxa = {}, {}
     canvi = 0
-    paperera = os.path.join(arrel, f'.Paperera duplicats {AVUI}')
+    paperera = carpeta_paperera(arrel)
     for c in ignorades:
         try:
             temes_c = temes_de_noms(arxius_de(os.path.join(arrel, c)))
@@ -1908,7 +1918,7 @@ def treu_carpetes_repetides(discs, arrel, mtimes, informe):
             bitrate_de_nou(d)
         ig['carpetes'] = [x for x in ig.get('carpetes', []) if x != c]
         canvi += 1
-        log(f'  NAS: «{c}» i «{cd}» són el mateix disc: «{fora}» moguda a «.Paperera duplicats {AVUI}» '
+        log(f'  NAS: «{c}» i «{cd}» són el mateix disc: «{fora}» moguda a «Paperera duplicats {AVUI}» '
             f'(es queda «{queda}», {"més qualitat" if nova_millor else "la de la fitxa"})')
     if canvi:
         desa('ignorats.json', ig)
@@ -2273,7 +2283,7 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
     for b, c, _ in parelles:
         per_vella.setdefault(id(b), []).append(c)
         per_nova.setdefault(c, []).append(b)
-    paperera = os.path.join(arrel, f'.Paperera duplicats {AVUI}')
+    paperera = carpeta_paperera(arrel)
     canvi = 0
     fora = set()
     for b, c, sols in parelles:
@@ -2291,7 +2301,7 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
         # tema que la nova no té, es queda a la paperera amb la vella i l'informe ho diu
         if sols:
             informe.append(f'Disc incomplet substituït: «{cb}» -> «{c}»; a la nova no hi ha ' +
-                           ', '.join(f'«{f}»' for _, f in sols) + f' (és a la carpeta vella, a «.Paperera duplicats {AVUI}»)')
+                           ', '.join(f'«{f}»' for _, f in sols) + f' (és a la carpeta vella, a «Paperera duplicats {AVUI}»)')
         sols = []
         desti = desti_paperera(paperera, cb, os.path.join(arrel, cb))
         try:
@@ -2338,7 +2348,7 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
         canvi += 1
         log(f'  NAS: «{c}» ({n_c} temes) és el disc complet de «{cb}» ({n_b} temes)' +
             (f'; {len(sols)} tema(es) que només eren a la vella passats a la nova' if sols else '') + ': la vella moguda a '
-            f'«.Paperera duplicats {AVUI}» i la fitxa passa a la carpeta nova')
+            f'«Paperera duplicats {AVUI}» i la fitxa passa a la carpeta nova')
     if fora:
         discs[:] = [d for d in discs if id(d) not in fora]
     return canvi + n_avis
@@ -2392,7 +2402,7 @@ def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
                 temes[c] = []
         return temes[c]
     canvi = 0
-    paperera = os.path.join(arrel, f'.Paperera duplicats {AVUI}')
+    paperera = carpeta_paperera(arrel)
 
     def registre(txt):
         try:
@@ -2507,12 +2517,12 @@ def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
                 b['reintenta'] = True
                 fetes.add(cb)
                 log(f'  NAS: «{cb}» portava {len(arx)} temes que faltaven a «{c}»: passats a «{c}», que ara és la '
-                    f'carpeta de la fitxa, i la buida moguda a «.Paperera duplicats {AVUI}»')
+                    f'carpeta de la fitxa, i la buida moguda a «Paperera duplicats {AVUI}»')
                 x = None
             elif tipus == 'copia':
                 desti = a_paperera(c)
                 registre(f'carpeta repetida (part)\t{c}\t-> {os.path.relpath(desti, arrel)}\t(tots els temes ja són a «{cb}»)')
-                log(f'  NAS: tots els temes de «{c}» ja són a «{cb}»: «{c}» moguda a «.Paperera duplicats {AVUI}»')
+                log(f'  NAS: tots els temes de «{c}» ja són a «{cb}»: «{c}» moguda a «Paperera duplicats {AVUI}»')
             else:
                 ruta_x, ruta_b = os.path.join(arrel, c), os.path.join(arrel, cb)
                 arx = arxius_de(ruta_x)
@@ -2530,7 +2540,7 @@ def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
                 b['reintenta'] = True
                 temes.pop(cb, None)
                 log(f'  NAS: «{c}» portava {len(arx)} temes que faltaven a «{cb}»: passats a «{cb}» i la carpeta '
-                    f'buida moguda a «.Paperera duplicats {AVUI}»')
+                    f'buida moguda a «Paperera duplicats {AVUI}»')
         except OSError as e:
             log(f'  NAS: ara no puc ajuntar «{c}» amb «{cb}» ({e}); s\'hi tornarà a provar')
             continue
@@ -6318,7 +6328,7 @@ def parteix_carpetes_discs(arrel):
                 pass
             # la carpeta, si ja no hi queda música, a la paperera (les imatges i les llistes que hi quedin van amb ella)
             if not arxius_de(e.path):
-                paperera = os.path.join(arrel, f'.Paperera duplicats {AVUI}')
+                paperera = carpeta_paperera(arrel)
                 try:
                     os.makedirs(paperera, exist_ok=True)
                     d_pap = desti_paperera(paperera, e.name, e.path)
