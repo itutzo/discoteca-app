@@ -4697,6 +4697,10 @@ def corregeix_temes(d, temes_dg):
     for k, j in sorted(parelles.items()):
         t = temes[idx[k]]
         nou = titol_tema_bo(t[1], seus[j])
+        # mai un títol que ja té un altre tema del mateix CD de la fitxa (dos «Roi (Reprise)», 29/12/2026)
+        if nou and nou != t[1] and any(u is not t and len(u) > 1 and N(u[1]) == N(nou)
+                                       and (u[3] if len(u) > 3 else '') == (t[3] if len(t) > 3 else '') for u in temes):
+            continue
         if nou and nou != t[1]:
             # amb el CD del tema, perquè als discos dobles el mateix tema pot tenir un nom bo diferent a cada CD
             fets.append([t[1], nou] + ([str(t[3])] if len(t) > 3 and re.match(r'^CD\d+$', str(t[3])) else []))

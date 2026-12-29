@@ -1162,7 +1162,11 @@ def aparella_temes(meus, seus):
         for j, u in enumerate(seus):
             if not ns[j]:
                 continue
-            if nm[i] == ns[j] or fm[i] == fs[j] or (len(tm[i]) >= 3 and tm[i] == ts[j]):
+            if nm[i] == ns[j]:
+                # exactament el mateix títol, abans que el mateix sense parèntesis: «Roi» és «Roi», no «Roi (Reprise)»
+                # (29/12/2026, Last Splash: la fitxa havia quedat amb dos «Roi (Reprise)»)
+                parells.append((-1, abs(i - j), 0, i, j))
+            elif fm[i] == fs[j] or (len(tm[i]) >= 3 and tm[i] == ts[j]):
                 parells.append((0, abs(i - j), 0, i, j))      # el mateix títol: mana la posició
             elif tema_igual(t, u):
                 parells.append((1, -SequenceMatcher(None, tm[i], ts[j]).ratio(), abs(i - j), i, j))
