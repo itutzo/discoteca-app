@@ -243,6 +243,7 @@ fieldset.sups input{width:auto}
         <button class="chip" type="button" data-sup="inc" aria-pressed="false" title="Discos amb algun camp buit">Incomplets</button>
         <button class="chip" type="button" data-sup="anydif" aria-pressed="false" title="Discos on l'any de la fitxa no és el de l'original">Any diferent</button>
         <button class="chip" type="button" data-sup="falten" aria-pressed="false" title="Discos on a la carpeta hi falta alguna cançó respecte al disc de Discogs">Falten cançons</button>
+        <button class="chip" type="button" data-sup="ammira" aria-pressed="false" title="Discos que has marcat per consultar a AllMusic. Quan vulguis, digues a Claude «fes la llista d'AllMusic»">Per mirar a AllMusic</button>
         <button class="chip recbtn" type="button" id="recsBtn" title="Recomanacions generals segons el teu perfil">★ Recomanacions</button>
         <button class="chip recbtn" type="button" id="esferaBtn" title="Esfera 3D: bandes unides pels músics que comparteixen">◉ Esfera de bandes</button>
         <button class="chip recbtn" type="button" id="descBtn" title="Notes de les bandes que t'interessa descarregar">📝 Per descarregar</button>
@@ -696,6 +697,7 @@ function filtered(){
     else if(state.sup === 'inc'){ if(!faltaDades(d).length) return false; }
     else if(state.sup === 'anydif'){ if(!anyDiferent(d)) return false; }
     else if(state.sup === 'falten'){ if(!(d.falten && d.falten.length)) return false; }
+    else if(state.sup === 'ammira'){ if(!d.am_mira) return false; }
     else if(state.sup === 'fis'){ if(!L.some(s=>PHYS.includes(s))) return false; }
     else if(state.sup && !L.includes(state.sup)) return false;
     if(state.estil && kEstil(d.estil) !== kEstil(state.estil)) return false;
@@ -865,6 +867,7 @@ function renderSheet(){
     <div id="similars">${simHTML = similarsHTML(d)}</div>
     <div id="discover"></div>
     ${d.fonts?`<p class="srcs">Fonts: ${Object.entries(d.fonts).map(([k,u])=>`<a href="${urlSegur(u)}" target="_blank" rel="noopener">${esc(k==='allmusic'?'AllMusic':k)}</a>`).join(' · ')}</p>`:''}
+    <p class="srcs"><a href="https://www.allmusic.com/search/albums/${encodeURIComponent((artistes[d.artista]||'').replace(/^(.*), (The)$/i,'$2 $1') + ' ' + (d.titol||''))}" target="_blank" rel="noopener">Obre'l a AllMusic</a>${canWrite?` · <button class="btn ghost" type="button" data-ammira style="padding:2px 8px;font-size:12px">${d.am_mira?'✓ A la llista «Per mirar a AllMusic» (treu-lo)':'Afegeix a «Per mirar a AllMusic»'}</button>`:''}</p>
     ${others.length?`<h3 class="sec">Altres gravacions de ${esc(artName(d.artista))} · ${others.length}</h3><div class="others">${others.map(cardHTML).join('')}</div>`:''}
   </div>`;
   sh.querySelectorAll('.sleeve').forEach(el => io.observe(el));
@@ -1369,7 +1372,7 @@ async function onSave(e){
     if(pendingCover){ await api('/api/caratula?id=' + encodeURIComponent(id), {method:'POST', body: pendingCover}); rec.caratula = true; rec.cv = Date.now(); }
     else if(current?.caratula){ rec.caratula = true; if(current.cv) rec.cv = current.cv; }
     const corregit = current && (reanomenat || String(current.artista) !== rec.artista || (current.titol||'') !== (rec.titol||''));
-    for(const k of ['carpeta','discogs_release','discogs_master','completat','caratules','megasearch', ...(corregit ? [] : ['proc','no_trobat'])]) if(current?.[k]) rec[k] = current[k];
+    for(const k of ['carpeta','discogs_release','discogs_master','completat','caratules','megasearch','am_mira', ...(corregit ? [] : ['proc','no_trobat'])]) if(current?.[k]) rec[k] = current[k];
     if(corregit) rec.reintenta = true;               // el PC el tornarà a buscar a internet amb el nom corregit
     for(const k in rec) if(rec[k] === null) delete rec[k];
     rec.updatedAt = new Date().toISOString();
@@ -2177,6 +2180,18 @@ $('#codiBtn').addEventListener('click', async () => {
   catch{ toast('El codi no és vàlid. Torna a fer clic a «Entra amb Dropbox».'); }
 });
 $('#surtBtn')?.addEventListener('click', () => { ['dbx_refresh','dbx_access','dbx_exp'].forEach(LS.del); location.reload(); });
+/* ---------- Llista «Per mirar a AllMusic» (29/12/2026): AllMusic no deixa entrar programes; els discos marcats els consulta Claude al Chrome de l'Ignasi quan ell ho demana ---------- */
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-ammira]'); if(!b || !current) return;
+  const d = current, rec = {...d};
+  if(d.am_mira) delete rec.am_mira; else rec.am_mira = true;
+  b.disabled = true;
+  try{
+    await postJSON('/api/disc', typeof desaCanvi === 'function' ? rec : {...rec, _base: d});
+    if(rec.am_mira) d.am_mira = true; else delete d.am_mira;
+    render(); renderSheet(); toast(d.am_mira ? 'Afegit a la llista d\'AllMusic' : 'Tret de la llista');
+  }catch{ b.disabled = false; toast('No s\'ha pogut desar.'); }
+});
 /* ---------- Completador ---------- */
 let wasRunning = false;
 async function pollEstat(){
