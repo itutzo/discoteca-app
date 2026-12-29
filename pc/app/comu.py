@@ -94,6 +94,82 @@ class _Bloc:
         return False
 
 
+# ---- Una sola feina alhora (29/12/2026, revisió de fiabilitat) ----
+# La tasca de les 14:30, els botons de la pàgina i el vigilant de carpetes noves són processos diferents de
+# completar.py. Abans res impedia que en corressin dos alhora: es trepitjaven les desades, reanomenaven el NAS a la
+# vegada i feien el doble de consultes a Discogs (429). Ara cada execució agafa un bloqueig de feina (fora de Dropbox,
+# l'allibera el sistema si el procés es tanca de cop) i n'apunta el mode, perquè la pàgina sàpiga qui treballa.
+_FEINA = {'f': None}
+
+
+def _ruta_feina():
+    import hashlib
+    clau = hashlib.md5(os.path.normcase(DADES).encode('utf-8')).hexdigest()[:8]
+    return os.path.join(CONFIG_DIR, f'feina-{clau}.lock'), os.path.join(CONFIG_DIR, f'feina-{clau}.json')
+
+
+def _prova_bloqueig(f):
+    try:
+        if os.name == 'nt':
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def agafa_feina(mode, espera=0):
+    """Agafa el bloqueig de feina (esperant com a molt `espera` segons). Torna True si l'ha agafat; es manté fins que
+    el procés acaba. Si l'arxiu no es pot fer servir, torna True (com abans: mai atura res)."""
+    try:
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        ruta, info = _ruta_feina()
+        f = open(ruta, 'a+b')
+    except OSError:
+        return True
+    fi = time.time() + espera
+    while not _prova_bloqueig(f):
+        if time.time() >= fi:
+            f.close()
+            return False
+        time.sleep(5)
+    _FEINA['f'] = f
+    try:
+        with open(info, 'w', encoding='utf-8') as g:
+            json.dump({'mode': mode, 'pid': os.getpid(), 'inici': datetime.datetime.now().isoformat(timespec='seconds')}, g)
+    except OSError:
+        pass
+    return True
+
+
+def feina_en_marxa():
+    """El mode de la feina que corre ara (tasca diària, botó o vigilant), o '' si no n'hi ha cap."""
+    if _FEINA['f']:
+        return 'aquest procés'
+    try:
+        ruta, info = _ruta_feina()
+        if not os.path.exists(ruta):
+            return ''
+        with open(ruta, 'a+b') as f:
+            if _prova_bloqueig(f):
+                if os.name == 'nt':
+                    import msvcrt
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+                return ''                      # en tancar l'arxiu (no Windows) el bloqueig es deixa sol
+        try:
+            with open(info, encoding='utf-8') as g:
+                return json.load(g).get('mode') or 'feina'
+        except (OSError, ValueError):
+            return 'feina'
+    except OSError:
+        return ''
+
+
 BLOC = _Bloc()
 
 PLANTILLA_CONFIG = """[discoteca]
@@ -249,14 +325,78 @@ def mb_torn():
                 pass
 
 
+def torn_compartit(nom, ritme):
+    """El mateix que mb_torn() per a una altra font (29/12/2026, Discogs: límit de 60 consultes per minut per token).
+    Si la tasca diària i «Completa aquest disc» treballen alhora, abans feien el doble de consultes i Discogs
+    responia 429 (30-60 s d'espera). L'última consulta de tots els processos es desa a ~/.discoteca/torn-<nom>."""
+    arxiu = os.path.join(CONFIG_DIR, f'torn-{nom}')
+    try:
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+    except OSError:
+        pass
+    bloc = arxiu + '.bloc'
+    for _ in range(100):
+        try:
+            fd = os.open(bloc, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(bloc) > 5:
+                    os.remove(bloc)
+            except OSError:
+                pass
+            time.sleep(0.05)
+            continue
+        except OSError:
+            return                       # sense accés a l'arxiu: només el ritme propi del procés
+        try:
+            try:
+                with open(arxiu, encoding='utf-8') as f:
+                    ultim = float(f.read().strip() or 0)
+            except (OSError, ValueError):
+                ultim = 0
+            espera = ritme - (time.time() - ultim)
+            if espera > 0:
+                time.sleep(min(espera, ritme))
+            try:
+                with open(arxiu, 'w', encoding='utf-8') as f:
+                    f.write(repr(time.time()))
+            except OSError:
+                pass
+            return
+        finally:
+            os.close(fd)
+            try:
+                os.remove(bloc)
+            except OSError:
+                pass
+
+
+MB_PAUSES = (20, 60, MB_PAUSA)     # 29/12/2026: pausa esglaonada (abans, 5 minuts al primer 503)
+
+
 def mb_caigut(marca=False):
-    """Segons de pausa que queden després d'un 503 de MusicBrainz (0 si no n'hi ha). Amb marca=True, n'apunta un ara."""
+    """Segons de pausa que queden després d'un 503 de MusicBrainz (0 si no n'hi ha). Amb marca=True, n'apunta un ara.
+    29/12/2026 (revisió d'agilitat): MusicBrainz respon aproximadament la meitat de les vegades, i 5 minuts de pausa
+    al primer 503 el deixaven a zero. Ara la pausa creix amb els 503 seguits: 20 s, 60 s i 5 minuts; una resposta
+    bona (mb_be) la torna a començar."""
     j = _mb_estat()
+    n = int(j.get('n') or 1)
     if marca:
-        j['caigut'] = time.time()
+        recent = time.time() - float(j.get('caigut') or 0) < MB_PAUSA + 120
+        n = min(n + 1, len(MB_PAUSES)) if recent and j.get('n') else 1
+        j['caigut'], j['n'] = time.time(), n
         _mb_desa(j)
-        return MB_PAUSA
-    return max(0.0, MB_PAUSA - (time.time() - float(j.get('caigut') or 0)))
+        return MB_PAUSES[n - 1]
+    pausa = MB_PAUSES[min(n, len(MB_PAUSES)) - 1]
+    return max(0.0, pausa - (time.time() - float(j.get('caigut') or 0)))
+
+
+def mb_be():
+    """MusicBrainz ha respost bé: la propera pausa tornarà a començar per la curta."""
+    j = _mb_estat()
+    if j.get('n'):
+        j['n'] = 0
+        _mb_desa(j)
 
 
 def desa(nom, dades):
@@ -1051,6 +1191,25 @@ def conserva_interns(vell, nou):
     return nou
 
 
+def fusiona_desada(fresc, rec, base):
+    """Desada de la pàgina del PC (revisió 29/12/2026): la pàgina pot tenir una còpia de fa hores i, mentrestant,
+    la tasca diària pot haver completat el disc. `base` és la fitxa tal com la pàgina la va carregar: només els
+    camps que l'usuari ha canviat respecte de `base` passen a la fitxa fresca; la resta es queda com és ara.
+    Sense `base` (pàgina antiga), es comporta com abans. Torna la fitxa nova."""
+    if not isinstance(base, dict):
+        return conserva_interns(fresc, rec)
+    igual = lambda a, b: json.dumps(a, sort_keys=True, ensure_ascii=False) == json.dumps(b, sort_keys=True, ensure_ascii=False)
+    nou = dict(fresc)
+    for k in (set(rec) | set(base)) & CAMPS_PAGINA:
+        if k == 'id' or igual(rec.get(k), base.get(k)):
+            continue                      # no l'ha tocat: es queda el valor fresc
+        if k in rec and rec[k] is not None:
+            nou[k] = rec[k]
+        else:
+            nou.pop(k, None)
+    return nou
+
+
 def marca_reanomena(abans, d):
     """L'Ignasi ha canviat a mà el títol o l'artista: la carpeta del NAS i els arxius de dins s'han de dir igual."""
     if abans and d.get('carpeta') and (str(abans.get('titol') or '').strip() != str(d.get('titol') or '').strip()
@@ -1143,7 +1302,10 @@ def aplica_canvis_mobil():
                 abans = dict(d)
                 for k, v in (c.get('patch') or {}).items():
                     if v is None:
-                        d.pop(k, None)
+                        # El mòbil posa a null tot el que no és al formulari: els camps interns del programa
+                        # (versio, falten, ident_temes...) no s'han d'esborrar mai (revisió 29/12/2026).
+                        if k in CAMPS_PAGINA:
+                            d.pop(k, None)
                     else:
                         d[k] = v
                 if {'titol', 'artista'} & set(c.get('patch') or {}):

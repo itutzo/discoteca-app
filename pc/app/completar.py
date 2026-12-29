@@ -33,8 +33,19 @@ NO_MUSICA = re.compile(r'(art direction|design|photo|engineer|assistant|master|m
                        r'cover|lacquer|copyright|recorded|coordinator|technician|tour|graphic|art$|^music by)', re.I)
 
 
+_LLEST = {}
+
+
 def estat(text):
-    desa('estat.json', {'text': text, 'quan': datetime.datetime.now().isoformat(timespec='seconds')})
+    desa('estat.json', dict(_LLEST, text=text, quan=datetime.datetime.now().isoformat(timespec='seconds')))
+
+
+def disc_llest(id_):
+    """«Completa aquest disc»: avisa la pàgina que el disc ja és desat (29/12/2026), perquè el mostri de seguida,
+    sense esperar el guardià del NAS i la resta de feina general que encara es fa després."""
+    ara = datetime.datetime.now().isoformat(timespec='seconds')
+    _LLEST.update(llest=str(id_), llest_t=ara)
+    estat('Disc completat; acabant la feina general…')
 
 
 _RES = object()
@@ -2963,14 +2974,23 @@ def bitrate_estimat(d, temes_am, temes_dg, variable=False, temes_mb=(), temes_ex
 RECS_V = 2      # 2: amb l'enllaç de cada font i discos dels artistes similars de Last.fm
 
 
+_RECS_FETS = set()
+
+
 def recomana(d, nom_art, am, dg):
-    recs = llegeix('recs.json', {})
     k = str(d['artista'])
-    vell = recs.get(k)
-    if vell and vell.get('updatedAt', '') > (datetime.date.today() - datetime.timedelta(days=180)).isoformat() \
-            and len(vell.get('fonts', [])) >= 3 and (not am or 'AllMusic' in vell.get('fonts', [])) \
-            and vell.get('v', 1) >= RECS_V and (not LFM or 'Last.fm' in vell.get('fonts', [])):
+    if k in _RECS_FETS:              # un sol cop per artista i execució (29/12/2026)
         return
+    _RECS_FETS.add(k)
+    recs = llegeix('recs.json', {})
+    vell = recs.get(k)
+    # 29/12/2026 (revisió d'agilitat): abans es demanava Last.fm i 3 fonts; Last.fm refusa la clau des de l'1/12 i
+    # AllMusic no es consulta, així que es tornava a calcular a cada disc (fins a 6 pàgines d'Apple Music, 12-18 s).
+    # Ara: recents (30 dies) no es refan mai; fins a 180 dies, si ja tenen 2 fonts.
+    if vell and vell.get('v', 1) >= RECS_V:
+        dies = lambda n: (datetime.date.today() - datetime.timedelta(days=n)).isoformat()
+        if vell.get('updatedAt', '') > dies(30) or (vell.get('updatedAt', '') > dies(180) and len(vell.get('fonts', [])) >= 2):
+            return
     me = N(nom_art)
     A, D = {}, {}
 
@@ -3715,6 +3735,15 @@ def tanda(mode, n, id_=None):
             log(f'  {nom}: ERROR {e!r}')
             d['proc'] = AVUI
             d['proc_error'] = str(e)[:200]
+            # 29/12/2026 (revisió de fiabilitat): abans el disc quedava aparcat 7-90 dies; ara es torna a provar a la
+            # passada següent, com quan una font no respon, com a molt REINTENTS_FONT vegades
+            d['fall_n'] = d.get('fall_n', 0) + 1
+            if d['fall_n'] <= REINTENTS_FONT:
+                d['reintenta'] = True
+            else:
+                d.pop('fall_n', None)
+        else:
+            d.pop('proc_error', None)
         desador.afegeix(abans, d)
 
     try:
@@ -5891,6 +5920,23 @@ def main():
     ap.add_argument('--id')
     a = ap.parse_args()
     t0 = time.time()
+    # una sola feina alhora (29/12/2026): la tasca diària espera que acabi la que corre (com a molt 3 hores); un
+    # botó o el vigilant no s'esperen (ja ho farà la feina en marxa); «Completa aquest disc» fa només aquell disc
+    if not comu.agafa_feina(a.mode, espera=3 * 3600 if a.mode in ('nit', 'tot') else 0):
+        altra = comu.feina_en_marxa() or 'una altra feina'
+        if a.mode == 'disc' and a.id:
+            log(f'Completa aquest disc ({a.id}): «{altra}» és en marxa; només es completa el disc')
+            estat(f'Completant el disc (la feina «{altra}» continua en marxa)…')
+            try:
+                comu.aplica_canvis_mobil()
+                tanda('disc', 1, a.id)
+                disc_llest(a.id)
+            except Exception as e:
+                log(f'Completa aquest disc: error {e!r}')
+            estat('')
+        else:
+            log(f'«{a.mode}» no s\'ha fet: la feina «{altra}» encara és en marxa i ja ho farà')
+        return
     try:
         comu.aplica_canvis_mobil()
     except Exception as e:
@@ -5979,6 +6025,13 @@ def main():
             except Exception as e:
                 log(f'NAS: error posant el format als arxius {e!r}')
         if a.mode == 'nit':
+            # 29/12/2026 (revisió d'agilitat): els discos nous primer; abans esperaven les revisions de manteniment
+            # (unes 2.000 consultes, 45-60 minuts). La tanda general de més avall fa la resta de la cua.
+            try:
+                fets_nous = tanda('nous', a.n)
+            except Exception as e:
+                fets_nous = 0
+                log(f'Discos nous: error {e!r}')
             try:
                 revisa_falten(int(CFG.get('falten_per_nit', 150) or 150))
             except Exception as e:
@@ -6068,6 +6121,8 @@ def main():
         # a la tasca de les 14:30. Només els nous (uns minuts), no tota la cua de pendents (mitja hora)
         if a.mode in ('nit', 'tot', 'pendents', 'disc', 'nous', 'nas'):
             fets = tanda({'nit': 'tot', 'nas': 'nous'}.get(a.mode, a.mode), a.n, a.id)
+            if a.mode == 'nit':
+                fets += fets_nous
             if a.mode == 'disc' and a.id:
                 try:
                     revisa_anys(1, a.id)    # «Completa aquest disc» també corregeix l'any de l'original (27/12/2026)
@@ -6077,6 +6132,7 @@ def main():
                     revisa_versions(1, a.id)    # i quina edició és la de la carpeta, amb l'any (28/12/2026)
                 except Exception as e:
                     log(f'Edicions: error {e!r}')
+                disc_llest(a.id)
             try:
                 unifica_estils()        # els estils dels discos nous, amb el mateix nom que els que ja hi ha
             except Exception as e:

@@ -144,7 +144,15 @@ comu._mb_desa({})
 fonts._mb_caigut[0] = 0
 comprova(fonts.mb_pausa() == 0, 'sense 503 recent no hi ha pausa')
 comu.mb_caigut(marca=True)
-comprova(fonts.mb_pausa() > 290, 'un 503 d\'un altre procés també posa la pausa aquí')
+comprova(15 < fonts.mb_pausa() <= 20, 'un 503 d\'un altre procés també posa la pausa aquí (20 s el primer)')
+# 29/12/2026: pausa esglaonada (20 s, 60 s, 5 minuts) i torna a començar quan MusicBrainz respon
+comu.mb_caigut(marca=True)
+comprova(55 < fonts.mb_pausa() <= 60, 'segon 503 seguit: pausa de 60 s')
+comu.mb_caigut(marca=True)
+comprova(fonts.mb_pausa() > 290, 'tercer 503 seguit: pausa de 5 minuts')
+comu.mb_be()
+comu.mb_caigut(marca=True)
+comprova(15 < fonts.mb_pausa() <= 20, 'després d\'una resposta bona, la pausa torna a començar per la curta')
 comu._mb_desa({})
 fonts.musicbrainz = mb_fals
 
