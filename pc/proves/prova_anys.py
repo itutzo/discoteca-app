@@ -31,7 +31,9 @@ def comprova(cond, text):
 
 # 1. la decisió
 comprova(C.decideix_any('1998', {'Discogs': '1990', 'MusicBrainz': '1990'}) == ('canvia', '1990'), 'Facelift: 1998 -> 1990 (Discogs i MusicBrainz)')
-comprova(C.decideix_any('1998', {'Discogs': '1990'}) == ('canvia', '1990'), 'una sola font: es corregeix')
+comprova(C.decideix_any('1998', {'Discogs': '1990'}) == ('dubte', None), 'una sola font: no es canvia sol, només avisa (29/12/2026)')
+comprova(C.decideix_any('1998', {'Discogs': '1990', 'MusicBrainz': '1990', 'Wikipedia': '1990'}) == ('canvia', '1990'), 'tres fonts que coincideixen: es corregeix')
+comprova(C.decideix_any('1998', {'Discogs': '1990', 'MusicBrainz': '1990', 'Wikipedia': '1991'}) == ('dubte', None), 'la Wikipedia diu un altre any: dubte')
 comprova(C.decideix_any('', {'MusicBrainz': '1975'}) == ('canvia', '1975'), 'any buit: s\'omple')
 comprova(C.decideix_any('1991', {'Discogs': '1991', 'MusicBrainz': '1990'}) == ('ok', '1991'), 'una font diu el de la fitxa: no es toca')
 comprova(C.decideix_any('1995', {'Discogs': '1991', 'MusicBrainz': '1990'}) == ('dubte', None), 'fonts que no coincideixen: dubte, no es toca')
@@ -67,7 +69,7 @@ comprova(n == 4, f'4 discos mirats (sense «Varios» ni el disc sense fonts): {n
 comprova(ds['d1']['any'] == '1990' and ds['d1'].get('any_abans') == '1998' and ds['d1'].get('any_ok') == '1990'
          and 'any' in ds['d1'].get('auto', []), f"Facelift corregit a 1990: {ds['d1'].get('any')}")
 comprova(ds['d2']['any'] == '1995' and ds['d2'].get('any_dub') and not ds['d2'].get('any_ok'), 'dubte: no es toca')
-comprova(ds['d3']['any'] == '2001', f"edició sense master: el seu any (2001): {ds['d3']['any']}")
+comprova(ds['d3']['any'] == '2003' and ds['d3'].get('any_dub'), f"edició sense master i una sola font: no es canvia, només avisa: {ds['d3']['any']}")
 comprova(ds['d4']['any'] == '1999' and not ds['d4'].get('any_v'), '«Varios» no es toca')
 comprova(ds['d5']['any'] == '1999' and not ds['d5'].get('any_v'), 'sense fonts: no es toca')
 comprova(ds['d6']['any'] == '1985' and ds['d6'].get('any_ok') == '1985', 'any ja bo: confirmat (any_ok)')
@@ -97,13 +99,25 @@ x = [{'id': 'm1', 'artista': 'a4', 'titol': 'Building On Tradition', 'any': '200
 comu.desa('discs.json', x)
 C.revisa_anys(50)
 xs = {d['id']: d for d in comu.llegeix('discs.json', [])}
-comprova(xs['m1']['any'] == '1985' and xs['m1']['any_src'].endswith('sense MusicBrainz'), f"MusicBrainz no respon: es corregeix amb Discogs (2003 -> {xs['m1']['any']}) i queda per tornar a mirar")
+comprova(xs['m1']['any'] == '2003' and xs['m1']['any_src'].endswith('sense MusicBrainz'), f"MusicBrainz no respon: amb Discogs sol no es canvia ({xs['m1']['any']}) i queda per tornar a mirar")
 comprova(xs['m2']['any'] == '2003' and not xs['m2'].get('any_v'), 'només MusicBrainz i no respon: no es toca, es mirarà un altre dia')
 fonts._mb = lambda p, **k: MB.get(p)
 C.revisa_anys(50)
 xs = {d['id']: d for d in comu.llegeix('discs.json', [])}
 comprova(xs['m1']['any_src'] == C.clau_fonts_any(xs['m1']) and xs['m1'].get('any_fonts', {}).get('MusicBrainz') == '1990'
-         and xs['m1'].get('any_ok') == '1985', 'quan MusicBrainz torna a respondre, es torna a mirar (Discogs diu el de la fitxa: es queda)')
+         and xs['m1']['any'] == '2003' and xs['m1'].get('any_dub'), 'quan MusicBrainz torna a respondre, es torna a mirar (les fonts no coincideixen: no es toca)')
+# 2c. anys que el programa ja havia canviat amb una sola font: tornen a l'any d'abans; els de dues fonts es queden
+y = [{'id': 'r1', 'artista': 'a4', 'titol': 'Una Font', 'any': '1985', 'any_abans': '2003', 'any_ok': '1985', 'auto': ['any'], 'any_v': 1, 'discogs_release': 4, 'fonts': {'Discogs': 'x'}},
+     {'id': 'r2', 'artista': 'a1', 'titol': 'Dues Fonts', 'any': '1990', 'any_abans': '1998', 'any_ok': '1990', 'auto': ['any'], 'any_v': 1, 'discogs_release': 1, 'fonts': dict(mb('1'), Discogs='x')},
+     {'id': 'r3', 'artista': 'a4', 'titol': 'Canviat A Ma', 'any': '1987', 'any_abans': '2003', 'any_ok': '1985', 'auto': ['any'], 'any_v': 1, 'discogs_release': 4, 'fonts': {'Discogs': 'x'}}]
+comu.desa('discs.json', y)
+C.revisa_anys(50)
+ys = {d['id']: d for d in comu.llegeix('discs.json', [])}
+comprova(ys['r1']['any'] == '2003' and 'any_abans' not in ys['r1'] and 'any' not in ys['r1'].get('auto', []) and ys['r1'].get('any_dub'),
+         f"any canviat amb una sola font: torna el d'abans (2003): {ys['r1']['any']}")
+comprova(ys['r2']['any'] == '1990' and ys['r2'].get('any_abans') == '1998', 'any canviat amb dues fonts que coincideixen: es queda')
+comprova(ys['r3']['any'] == '1987', 'any que has tocat tu després: no es toca')
+comprova('tornat' in open(os.path.join(tmp, 'anys_corregits.txt'), encoding='utf-8').read(), 'anys_corregits.txt apunta el retorn')
 comu.desa('discs.json', list(ds.values()))
 
 # 3. el guardià del format, amb un NAS fals

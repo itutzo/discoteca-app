@@ -1771,7 +1771,7 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
                 # edició, ja comprovada sencera (cap cançó hi falta), i porta totes les que faltaven a la vella: els
                 # temes de la vella que no s'aparellen són els mateixos escrits diferent («Little White Lies» / «I
                 # Told Those Little White Lies», dos temes en un arxiu); la vella va sencera a la paperera
-                completa = (mateixa_ed and mateix_grup and falten and not x.get('falten') and x.get('falt_c') == c
+                completa = (mateixa_ed and mateix_grup and falten and not x.get('falten') and not x.get('falten_dub') and x.get('falt_c') == c
                             and x.get('falt_v') == FALT_VERSIO and len(millor) * 2 >= len(tb)
                             and all(any(comu.tema_igual(t, f) for t in tx) for f in falten))
                 if completa:
@@ -4640,6 +4640,7 @@ def millor_edicio(meus, rel, max_prova=6):
 
 TEMES_ENCAIXA = 0.6
 FALT_VERSIO = 4         # 29/12/2026: «[No Song]», «(no audio)» de Discogs són silencis, no cançons que falten.
+FALT_VERSIO = 5         # 29/12/2026: «Falten cançons» contrastat amb les edicions oficials de MusicBrainz (segona font).
 #FALT_VERSIO = 3         # 28/12/2026: els temes extra d'una edició ampliada que la carpeta no té no són «falten».
 # 27/12/2026: les cançons que falten es comparen amb els arxius de la carpeta, no amb la llista de la fitxa (fitxes de l'Access)
 TCOR_VERSIO = 2         # 21/11/2026: temes aparellats un a un, signes i parèntesis de Discogs, edició pels temes
@@ -4813,6 +4814,41 @@ def marca_falten(d, temes_dg, base=None):
                     usats.add(j)
                     (extres if j in extra_j else nous).append(u)
                 falten = nous
+    # 29/12/2026 (Ignasi: Discogs té moltes edicions i «ens compara amb falsos negatius; si no es pot comparar amb
+    # AllMusic, seria adient comparar amb la Wikipedia»): «Falten cançons» es contrasta amb una segona font, les
+    # edicions oficials del disc a MusicBrainz (el disc que la fitxa ja té enllaçat). Si la carpeta porta sencera
+    # alguna edició oficial, no hi falta res (els temes de més de Discogs són d'una altra edició); si no, només
+    # falten els temes que també són a la primera edició de MusicBrainz. Sense segona font (el disc no és a
+    # MusicBrainz o no respon), l'avís queda a part, sense confirmar (`falten_dub`), i no surt a «Falten cançons».
+    dubtosos = []
+    if falten:
+        m_rg = re.search(r'release-group/([0-9a-f-]{36})', str((d.get('fonts') or {}).get('MusicBrainz') or ''))
+        eds = None
+        if m_rg:
+            try:
+                eds = fonts.mb_edicions_temes(m_rg.group(1))
+            except Exception:
+                eds = None
+        if eds:
+            eds = [[t for t in e if NT(t) and not tema_de_farciment(t)] for e in eds]
+            eds = [e for e in eds if e]
+            sencera = any(len(comu.aparella_temes(e, meus)) == len(e) for e in eds)
+            if sencera:
+                extres, falten = extres + falten, []
+            elif eds:
+                primera = eds[0]
+                conf = [u for u in falten if any(comu.tema_igual(u, t) for t in primera)]
+                extres, falten = extres + [u for u in falten if u not in conf], conf
+            d['falt_f2'] = 'MusicBrainz'
+        else:
+            dubtosos, falten = falten, []
+            d.pop('falt_f2', None)
+            if m_rg:
+                d.pop('falt_v', None)       # MusicBrainz no ha respost: es tornarà a mirar
+    if dubtosos:
+        d['falten_dub'] = dubtosos[:30]
+    else:
+        d.pop('falten_dub', None)
     if extres:
         d['extres_ed'] = extres[:30]
     else:
@@ -5068,10 +5104,12 @@ def revisa_falten(n=150):
     # (27/12/2026: FALT_VERSIO; les fitxes amb la llista de temes de l'Access, no la de la carpeta, es tornen a mirar)
     # (28/12/2026: FALT_VERSIO 3; també les que ja avisen, per treure'n els temes extra d'edicions ampliades)
     cua = [d for d in discs if d.get('discogs_release') and (
-        d.get('carpeta') and (not d.get('falt_rev') or d.get('falt_v') != FALT_VERSIO and (d.get('falten') or 'temes' not in (d.get('auto') or []))
+        d.get('carpeta') and (not d.get('falt_rev') or d.get('falt_v') != FALT_VERSIO and (d.get('falten') or d.get('falten_dub') or 'temes' not in (d.get('auto') or []))
                               # la fitxa ara apunta a una altra carpeta (disc descarregat de nou, The Bones, 29/12/2026)
                               or d.get('falten') and d.get('falt_c') != d.get('carpeta'))
-        or d.get('tcor_v') != TCOR_VERSIO)][:n]
+        or d.get('tcor_v') != TCOR_VERSIO)]
+    cua.sort(key=lambda d: not (d.get('falten') or d.get('falten_dub')))      # primer els que ja avisen (29/12/2026)
+    cua = cua[:n]
     if not cua:
         return 0
     resultat = {}
@@ -5098,17 +5136,18 @@ def revisa_falten(n=150):
             break
         if rel:
             x = {'temes': [list(t) for t in d.get('temes') or []], 'titol': d.get('titol'), 'carpeta': d.get('carpeta'),
-                 'nas_t': d.get('nas_t'), 'nas_t0': d.get('nas_t')}
+                 'nas_t': d.get('nas_t'), 'nas_t0': d.get('nas_t'), 'fonts': d.get('fonts')}
             corregits = corregeix_temes(x, rel.get('temes'))
             falten = marca_falten(x, rel.get('temes'), temes_originals(rel)) if d.get('carpeta') else []
             nova = rel if rel.get('id') != d['discogs_release'] else None
-            resultat[d['id']] = (falten, x.get('falt_rev'), x if corregits else None, nova, x.get('extres_ed'))
+            resultat[d['id']] = (falten, x.get('falt_rev'), x if corregits else None, nova, x.get('extres_ed'),
+                                 x.get('falten_dub'), x.get('falt_f2'), x.get('falt_v'))
     with comu.BLOC:
         discs = llegeix('discs.json', [])
         n_falten = 0
         for d in discs:
             if d.get('id') in resultat:
-                falten, data, x, nova, extres = resultat[d['id']]
+                falten, data, x, nova, extres, dubtosos, f2, fv = resultat[d['id']]
                 d['tcor_rev'], d['tcor_v'] = AVUI, TCOR_VERSIO
                 if nova:
                     # l'edició bona: enllaç, segell i edició posats pel programa (els teus camps, el número de
@@ -5135,6 +5174,14 @@ def revisa_falten(n=150):
                     continue
                 d['falt_rev'] = data
                 d['falt_v'] = FALT_VERSIO
+                d['falt_c'] = d.get('carpeta')
+                if not fv:
+                    d.pop('falt_v', None)       # MusicBrainz no ha respost: es tornarà a mirar
+                for k, v in (('falten_dub', dubtosos), ('falt_f2', f2)):
+                    if v:
+                        d[k] = v
+                    else:
+                        d.pop(k, None)
                 if falten:
                     d['falten'] = falten[:30]
                     n_falten += 1
@@ -5313,7 +5360,7 @@ def revisa_versions(n=100, id_=None):
 # porta l'any bo. L'any de la fitxa és el de l'edició original (norma 14/11/2026): el de la versió principal
 # (master) de Discogs i la primera edició del disc a MusicBrainz. És una excepció a «no sobreescriure».
 
-ANY_VERSIO = 1          # quan canvia la manera de decidir l'any, es puja i tots els discos es tornen a mirar
+ANY_VERSIO = 2          # quan canvia la manera de decidir l'any, es puja i tots els discos es tornen a mirar
 _MB_RG = re.compile(r'release-group/([0-9a-f-]{36})')
 
 
@@ -5337,7 +5384,7 @@ def anys_fonts(d):
         # discos que només són a Discogs, i el disc es torna a mirar quan MusicBrainz respongui (28/12/2026: MusicBrainz
         # va estar tot un dia sense respondre i no es corregia cap any)
         try:
-            g = fonts._mb(f'/release-group/{m.group(1)}') or {}
+            g = fonts._mb(f'/release-group/{m.group(1)}', inc='url-rels') or {}
         except Exception as e:
             if not vots:
                 raise
@@ -5347,6 +5394,14 @@ def anys_fonts(d):
         a = str(g.get('first-release-date') or '')[:4]
         if comu.any_valid(a):
             vots['MusicBrainz'] = a
+        # 29/12/2026 (Ignasi: «seria adient comparar amb la Wikipedia»): l'any de publicació a Wikidata, la base de
+        # dades de la Wikipedia, del disc que enllaça MusicBrainz (el disc exacte, no es busca pel nom)
+        try:
+            a = fonts.wikidata_any(fonts._qid_wikidata(g.get('relations')))
+            if comu.any_valid(a):
+                vots['Wikipedia'] = a
+        except Exception:
+            pass
     return vots
 
 
@@ -5360,7 +5415,9 @@ def decideix_any(actual, vots):
         return None, None
     if actual in anys:
         return 'ok', actual
-    if len(anys) == 1:
+    # 29/12/2026 (Ignasi: «m'ha fet canviar un munt de discos el seu any»): l'any només es canvia sol si com a mínim
+    # dues fonts el diuen i totes coincideixen; amb una sola font (Discogs sol), només s'avisa
+    if len(anys) == 1 and (len(vots) >= 2 or not actual):       # un any buit s'omple amb una sola font
         return 'canvia', anys.pop()
     return 'dubte', None
 
@@ -5388,6 +5445,26 @@ def aplica_any(d, estat, nou, vots):
     d['any_v'], d['any_rev'], d['any_src'] = ANY_VERSIO, AVUI, clau_fonts_any(d)
     d['any_fonts'] = vots
     d.pop('any_dub', None)
+    if estat == 'torna':
+        # l'any que el programa havia posat amb una sola font, o amb fonts que no coincideixen, torna al d'abans
+        vell = str(d.get('any') or '')
+        d['any'] = nou
+        d['auto'] = [x for x in d.get('auto') or [] if x != 'any']
+        d.pop('any_abans', None)
+        d.pop('any_ok', None)
+        e2, n2 = decideix_any(nou, vots)
+        if e2 == 'ok':
+            d['any_ok'] = n2
+        else:
+            d['any_dub'] = vots
+        fonts_txt = ', '.join(f'{k} {v}' for k, v in vots.items())
+        log(f"  Any de «{d.get('titol', '')}»: {vell} -> {nou} (torna l'any d'abans: no hi ha dues fonts que coincideixin; {fonts_txt})")
+        try:
+            with open(os.path.join(comu.DADES, 'anys_corregits.txt'), 'a', encoding='utf-8') as f:
+                f.write(f"{AVUI}\t{d.get('id')}\t{d.get('titol', '')}\t{vell}\t{nou}\ttornat ({fonts_txt})\n")
+        except OSError:
+            pass
+        return True
     if estat == 'ok':
         d['any_ok'] = nou
         return False
@@ -5433,7 +5510,7 @@ def revisa_anys(n=200, id_=None):
         cua = [d for d in discs if str(d.get('id')) == str(id_)]
     else:
         cua = [d for d in discs if (d.get('any_v') != ANY_VERSIO or d.get('any_src') != clau_fonts_any(d))]
-        cua.sort(key=lambda d: not sembla_diferent(d))
+        cua.sort(key=lambda d: (d.get('any_abans') is None, not sembla_diferent(d)))     # primer els ja canviats
     cua = [d for d in cua if (d.get('discogs_release') or (d.get('fonts') or {}).get('MusicBrainz'))
            and not cancons_soltes(artistes.get(str(d.get('artista')), ''), d.get('titol', ''))][:n]
     if not cua:
@@ -5448,7 +5525,15 @@ def revisa_anys(n=200, id_=None):
             log(f'  Any de l\'original: error {e!r} («{d.get("titol", "")}»); la resta es mirarà un altre dia')
             break
         sense_mb = bool(vots.pop('_sense_mb', None))
-        resultat[d['id']] = (d.get('any'), clau_fonts_any(d), vots, sense_mb, *decideix_any(d.get('any'), vots))
+        estat, nou = decideix_any(d.get('any'), vots)
+        # un any que el programa ja havia canviat (`any_abans`) es torna a jutjar des de l'any que hi havia: si ara no
+        # hi ha dues fonts que coincideixin en el canvi, torna l'any d'abans (29/12/2026)
+        if d.get('any_abans') is not None and 'any' in (d.get('auto') or []) and str(d.get('any') or '') == str(d.get('any_ok') or '') \
+                and str(d.get('any_abans') or '') != str(d.get('any') or '') and comu.any_valid(str(d.get('any_abans') or '')[:4]):
+            e2, n2 = decideix_any(d['any_abans'], vots)
+            if not (e2 == 'canvia' and n2 == str(d.get('any'))[:4]):
+                estat, nou = 'torna', str(d['any_abans'])
+        resultat[d['id']] = (d.get('any'), clau_fonts_any(d), vots, sense_mb, estat, nou)
     canviats = dubtes = 0
     with comu.BLOC:
         discs = llegeix('discs.json', [])
