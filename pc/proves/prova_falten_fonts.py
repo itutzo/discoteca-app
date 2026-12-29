@@ -174,5 +174,15 @@ d = {'carpeta': 'am2', 'titol': 'Disc', 'fonts': {'Discogs': 'x'}, 'am': {'t': T
 f = C.marca_falten(d, dg(T))
 comprova(not f and not d.get('falten_dub') and len(d.get('extres_ed') or []) == 2, 'AllMusic diu que el disc té els 8 temes de la carpeta: no hi falta res')
 
+# 29/12/2026 (avisos sospitosos): llista duplicada, títols genèrics, edició que no és la de la carpeta
+dup = [{'n': f'A{i+1}', 'titol': t} for i, t in enumerate(T[:5])] + [{'n': f'CD-{i+1}', 'titol': t} for i, t in enumerate(T[:5])]
+comprova(len(C.pistes_de_musica(dup)) == 5, 'LP amb el CD dins: la mateixa llista dues vegades compta un sol cop')
+comprova(len(C.pistes_de_musica(dg(T))) == len(T), 'una llista normal no es toca')
+comprova(C.tema_de_farciment('Bonus Track') and C.tema_de_farciment('Ghost Light (HiddenTrack)') and C.tema_de_farciment('Untitled Bonus Track'),
+         '«Bonus Track» i «(HiddenTrack)» no són cançons que falten')
+comprova(not C.tema_de_farciment('Bonus') is None and not C.tema_de_farciment('Hidden Place') and not C.tema_de_farciment('Bonus Beats Blues'), 'títols de debò amb «Hidden»/«Bonus» es queden')
+comprova(C.edicio_no_encaixa(T[:8], {'temes': dg(['Intro', 'Born 2 Da Bad', 'Straight Up Gangsta', 'Murder 1', 'Outro'])}), 'edició d\'un altre disc (cap tema igual): no encaixa')
+comprova(not C.edicio_no_encaixa(T[:5], {'temes': dg(T)}), 'carpeta amb la meitat del disc: sí que encaixa (l\'avís de falten es manté)')
+
 print('\n' + ('TOT OK' if not mal else f'{mal} MAL'))
 sys.exit(1 if mal else 0)
