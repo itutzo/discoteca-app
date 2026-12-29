@@ -893,6 +893,29 @@ def musicbrainz(artista, titol):
     return out
 
 
+_MB_EDS = {}
+
+
+def mb_edicions_temes(rg_id):
+    """Els temes de cada edició oficial d'un disc de MusicBrainz (release group): [[títol, ...], ...], la més antiga
+    primer. Una sola consulta (com a molt 25 edicions), desada mentre dura l'execució. Per contrastar «Falten cançons»
+    amb una segona font (29/12/2026)."""
+    if rg_id in _MB_EDS:
+        return _MB_EDS[rg_id]
+    r = _mb('/release', **{'release-group': rg_id, 'inc': 'recordings', 'status': 'official', 'limit': 25}) or {}
+    rels = sorted(r.get('releases') or [], key=lambda x: (not x.get('date'), x.get('date') or ''))
+    out = []
+    for rel in rels:
+        t = [(t.get('title') or (t.get('recording') or {}).get('title') or '') for med in rel.get('media') or []
+             if 'video' not in str(med.get('format') or '').lower() and 'dvd' not in str(med.get('format') or '').lower()
+             for t in med.get('tracks') or []]
+        t = [x for x in t if x]
+        if t:
+            out.append(t)
+    _MB_EDS[rg_id] = out
+    return out
+
+
 def _qid_wikidata(relations):
     """L'element de Wikidata (Q…) que MusicBrainz enllaça a un disc, o ''."""
     for r in relations or []:
@@ -934,6 +957,22 @@ def wikidata_generes(qid):
     l = (get(WD + '?' + urllib.parse.urlencode(q), headers=WD_UA, json_=True) or {}).get('entities') or {}
     return [((l.get(i) or {}).get('labels') or {}).get('en', {}).get('value') for i in ids[:20]
             if ((l.get(i) or {}).get('labels') or {}).get('en', {}).get('value')]
+
+
+def wikidata_any(qid):
+    """L'any de publicació (propietat P577, la data més antiga) d'un disc a Wikidata, la base de dades de la
+    Wikipedia: una consulta. L'element ve de l'enllaç de MusicBrainz, així que és el disc exacte. '' si no en diu res."""
+    if not re.fullmatch(r'Q\d+', str(qid or '')):
+        return ''
+    q = {'action': 'wbgetentities', 'ids': qid, 'props': 'claims', 'format': 'json'}
+    e = get(WD + '?' + urllib.parse.urlencode(q), headers=WD_UA, json_=True) or {}
+    anys = []
+    for c in (((e.get('entities') or {}).get(qid) or {}).get('claims') or {}).get('P577') or []:
+        v = ((c.get('mainsnak') or {}).get('datavalue') or {}).get('value')
+        m = re.match(r'\+?((?:19|20)\d{2})-', str((v or {}).get('time') or '')) if isinstance(v, dict) else None
+        if m:
+            anys.append(m.group(1))
+    return min(anys) if anys else ''
 
 
 # ---------------- Last.fm ----------------
