@@ -364,6 +364,10 @@ def credits_per_pista(extraartists, posicions):
         quines = set()
         tr = (e.get('tracks') or '').strip()
         if not tr:
+            # un crèdit sense pistes val per a tot el disc només si l'edició és d'un sol disc: en una Deluxe de 3 CD
+            # amb versions i directes no és cert (Gun «Taking On The World», «Don't Believe A Word» és de Thin Lizzy)
+            if any(re.match(r'^(?:cd|disc|lp|dvd)?\s*\d+\s*[-.]\s*\d+', str(p_ or ''), re.I) for p_ in posicions):
+                continue
             quines = set(range(len(pos)))
         else:
             for tros in re.split(r'\s*[,;]\s*', tr):

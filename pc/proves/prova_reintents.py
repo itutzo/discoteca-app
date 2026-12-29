@@ -212,3 +212,11 @@ comprova(d6.get('estat') != 'pendent' and (d6.get('fonts') or {}).get('Apple Mus
 comprova(d6.get('genere') == 'Rock' and 'genere' in d6.get('auto', []), '... i agafa el gènere d\'Apple Music si no en tenia')
 print('\nTot correcte' if not mal else f'\n{mal} comprovacions han fallat: NO s\'ha d\'instal·lar')
 sys.exit(1 if mal else 0)
+
+# Crèdits generals de Discogs (29/12/2026, Gun «Taking On The World (Deluxe Edition)», 3 CD): un «Written-By» sense
+# pistes no val per a tots els temes d'una edició de diversos discos
+_g = [{'name': 'Giuliano Gizzi', 'role': 'Written-By', 'tracks': ''}, {'name': 'Mark Rankin (2)', 'role': 'Written-By', 'tracks': ''}]
+comprova(fonts.credits_per_pista(_g, ['1-1', '1-2', '2-1', '2-2']) == {}, 'crèdit general sense pistes: no s\'aplica a una edició de diversos discos (Gun Deluxe)')
+comprova(fonts.credits_per_pista(_g, ['1', '2'])['2'] == ['Giuliano Gizzi', 'Mark Rankin'], 'crèdit general sense pistes: sí en un disc sol')
+comprova(fonts.credits_per_pista([{'name': 'A', 'role': 'Written-By', 'tracks': '2-1 to 2-2'}], ['1-1', '2-1', '2-2']) == {'2-1': ['A'], '2-2': ['A']}, 'crèdit amb pistes: només les que diu, també en un disc doble')
+print('Crèdits generals: fet')
