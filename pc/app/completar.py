@@ -3252,6 +3252,27 @@ def completa(d, artistes, estils_meus):
                 t[2] = ' / '.join(m['compositors'])
                 posat = True
                 break
+    # 29/12/2026 (Ignasi: «queden aturats per una font... s'haurien de completar amb diverses fonts»; Black Light
+    # Burns «Cruel Melody», MusicBrainz no responia): si encara hi ha temes sense compositor, es miren les altres
+    # edicions del mateix disc a Discogs (la principal primer; com a molt 4, un cop cada 30 dies per disc)
+    if dg and dg.get('master_id') and any(not t[2] and NT(t[1]) for t in temes) \
+            and not cancons_soltes(nom_art, d.get('titol', '')) and str(d.get('comp_ed') or '') < fa_dies(30):
+        try:
+            altres = DG.compositors_edicions(dg['master_id'], salta=dg.get('id'))
+            d['comp_ed'] = AVUI
+            n_alt = 0
+            for t in temes:
+                if t[2]:
+                    continue
+                m = max(altres, key=lambda r: sim(r['titol'], t[1]), default=None)
+                if m and sim(m['titol'], t[1]) > 0.75 and m['compositors']:
+                    t[2] = ' / '.join(m['compositors'])
+                    posat = True
+                    n_alt += 1
+            if n_alt:
+                log(f"  Compositors: {n_alt} temes, d'una altra edició del disc a Discogs")
+        except Exception as e:
+            log(f'  Compositors (altres edicions): error {e!r}')
     if posat:
         auto.add('compositors'); canvis.append('compositors')
     firma_abans = firma_temes(temes)

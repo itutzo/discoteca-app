@@ -338,6 +338,40 @@ def memoria_discogs(url, resposta=None):
     return None
 
 
+_COMPOSA = re.compile(r'Written|Composed|Songwriter|Music By|Lyrics|Words By', re.I)
+
+
+def credits_per_pista(extraartists, posicions):
+    """Els compositors de cada pista segons els crèdits generals d'una edició de Discogs: cada crèdit de composició
+    («Written-By», «Music By», «Lyrics By»...) val per a les pistes que diu («1 to 5, 7», «A1 to A3») o, si no en diu
+    cap, per a totes. Torna {posició: [noms]} (29/12/2026)."""
+    out = {}
+    net = lambda x: re.sub(r'\s+', '', str(x or '')).lower()
+    pos = [net(p_) for p_ in posicions]
+    for e in extraartists or []:
+        if not _COMPOSA.search(e.get('role', '') or ''):
+            continue
+        nom = re.sub(r'\s*\(\d+\)$', '', e.get('name', '') or '')
+        if not nom:
+            continue
+        quines = set()
+        tr = (e.get('tracks') or '').strip()
+        if not tr:
+            quines = set(range(len(pos)))
+        else:
+            for tros in re.split(r'\s*[,;]\s*', tr):
+                m = re.match(r'^(.+?)\s+to\s+(.+)$', tros, re.I)
+                if m and net(m.group(1)) in pos and net(m.group(2)) in pos:
+                    quines |= set(range(pos.index(net(m.group(1))), pos.index(net(m.group(2))) + 1))
+                elif net(tros) in pos:
+                    quines.add(pos.index(net(tros)))
+        for i in quines:
+            l = out.setdefault(posicions[i], [])
+            if nom not in l:
+                l.append(nom)
+    return out
+
+
 class Discogs:
     def __init__(self, token):
         self.h = {'Authorization': f'Discogs token={token}'} if token else {}
@@ -710,8 +744,17 @@ class Discogs:
                'credits': [(re.sub(r'\s*\(\d+\)$', '', x['name']), x.get('role', '')) for x in rel.get('extraartists', [])],
                'temes': [{'n': t.get('position', ''), 'titol': t.get('title', ''), 'durada': t.get('duration', ''),
                           'compositors': [re.sub(r'\s*\(\d+\)$', '', e['name']) for e in t.get('extraartists', [])
-                                          if re.search(r'Written|Composed|Songwriter|Music By|Lyrics', e.get('role', ''), re.I)]}
+                                          if _COMPOSA.search(e.get('role', ''))]}
                          for t in _pistes(rel.get('tracklist', []))]}
+        # 29/12/2026: molts discos porten els compositors als crèdits generals de l'edició («Written-By», amb les
+        # pistes «1 to 5, 7» o per a tot el disc), no a cada tema
+        try:
+            generals = credits_per_pista(rel.get('extraartists', []), [t['n'] for t in out['temes']])
+            for t in out['temes']:
+                if not t['compositors'] and generals.get(t['n']):
+                    t['compositors'] = generals[t['n']]
+        except Exception:
+            pass
         # una edició amb el nom del grup per títol («Levee Walkers Featuring Jaz Coleman», 7" de 8447328) no diu quin
         # disc és: el títol bo és el de la versió principal («Freedom Song / Tears For The West»; 09/12/2026)
         art0 = re.sub(r'\s*\(\d+\)$', '', ((rel.get('artists') or [{}])[0].get('name') or ''))
@@ -721,6 +764,34 @@ class Discogs:
             if m.get('title') and not re.match(r'^\s*' + re.escape(art0) + r'\s*(?:$|(?:feat|ft\.|with|&|and)\b)', m['title'], re.I):
                 out['titol'] = m['title']
         return out
+
+    def compositors_edicions(self, master_id, salta=None, maxim=4):
+        """Els compositors dels temes segons ALTRES edicions del mateix disc (la principal primer i després les més
+        antigues): moltes edicions de Discogs no porten crèdits i una altra sí. Com a molt `maxim` edicions; s'atura a
+        la primera que en porta. Torna la llista de temes d'aquella edició ([] si cap; 29/12/2026)."""
+        if not master_id:
+            return []
+        m = self.api(f'/masters/{master_id}') or {}
+        ids = [m.get('main_release')]
+        try:
+            vs = self.versions(master_id, pagines=1)
+        except Exception:
+            vs = []
+        vs.sort(key=lambda v: (not re.search(r'CD|LP|Vinyl', str(v.get('format') or v.get('major_formats') or ''), re.I),
+                               str(v.get('released') or '9999')))
+        ids += [v.get('id') for v in vs]
+        vistos, n = {salta}, 0
+        for rid in ids:
+            if not rid or rid in vistos:
+                continue
+            vistos.add(rid)
+            n += 1
+            if n > maxim:
+                break
+            r = self.release(rid)
+            if r and sum(1 for t in r.get('temes') or [] if t.get('compositors')) >= max(1, len(r.get('temes') or []) // 2):
+                return r['temes']
+        return []
 
     def versions(self, master_id, pagines=3):
         """Totes les edicions d'un disc (versió principal de Discogs): id, any, segell, país i format, sense els temes."""
