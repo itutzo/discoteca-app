@@ -657,6 +657,13 @@ def artista_principal(a):
     return re.split(r'\s*,\s*|\s+(?:feat(?:uring)?\.?|ft\.)\s+', str(a or ''), maxsplit=1, flags=re.I)[0].strip()
 
 
+def sense_banda(a):
+    """El músic sense la seva banda d'acompanyament: «Bob Seger And The Silver Bullet Band» -> «Bob Seger», «Tom Petty
+    & The Heartbreakers» -> «Tom Petty» (29/12/2026, «Night Moves»). Només per comparar amb l'artista de la fitxa quan
+    el disc ja s'ha trobat pels temes; no canvia cap nom."""
+    return re.split(r'\s+(?:and|&|with|y|i)\s+(?:the|his|her|los|las|els|les)\s+', str(a or ''), maxsplit=1, flags=re.I)[0].strip()
+
+
 def mateix_artista(a, b):
     """Dos noms d'artista són el mateix grup escrit diferent (vegeu claus_nom)."""
     return N(a) == N(b) or bool(claus_nom(a) & claus_nom(b))
@@ -973,6 +980,7 @@ def temes_nets(temes, titol=''):
 # el grup que va publicar una baixada «d'escena» enganxat al final de cada tema («midnight_to_twelve-how_bad-ccr»):
 # un guionet i una sola paraula curta, la mateixa a la majoria de temes. No és del títol (27/12/2026).
 _CUA_GRUP = re.compile(r'\s*-\s*([A-Za-z0-9]{2,8})$')
+_CUA_ENGANXADA = re.compile(r'(?<=[A-Za-z0-9\'’)])-([A-Za-z]{3,8})$')
 
 
 # format i bitrate junts al final («MP3-320», «FLAC 24bit», «MP3 320kbps»): no és mai part d'un títol, i es treu
@@ -998,6 +1006,12 @@ def treu_format_final(ts, minim):
 
 def treu_cua_repetida(ts, minim):
     """Treu «-ccr» del final dels temes si la majoria (minim) acaben amb la mateixa paraula enganxada amb guionet."""
+    # 29/12/2026 (Demolition 23: «Nothin's Alright-Final», «Hammersmith Palais-Final»…): la mateixa paraula enganxada
+    # amb guionet, sense espais, al final de TOTS els temes (4 o més) tampoc és del títol, encara que porti majúscula
+    plens = [t for t in ts if t]
+    cues = {m.group(1).lower() for t in plens if (m := _CUA_ENGANXADA.search(t))}
+    if len(plens) >= 4 and len(cues) == 1 and all(_CUA_ENGANXADA.search(t) for t in plens):
+        return [_CUA_ENGANXADA.sub('', t) if t else t for t in ts]
     comptes = {}
     for t in ts:
         m = _CUA_GRUP.search(t or '')

@@ -201,5 +201,25 @@ d = {'carpeta': 'altre_ordre', 'titol': 'Disc Sense Segona Font', '_art': 'Ningu
 f = C.marca_falten(d, dg(T[:9]), T[:9])
 comprova(not f, 'arxius numerats en un altre ordre que el disc: els forats no proven res')
 
+# 29/12/2026 (Monk «At Carnegie Hall»): falten els últims temes, sense forats; la llista de la fitxa (Access) els porta
+ACCESS = [[str(i + 1), t, '', '', 0, 0] for i, t in enumerate(T[:8])]
+d = {'carpeta': 'seguit', 'titol': 'Disc Sense Segona Font', '_art': 'Ningu', 'fonts': {'Discogs': 'x'}, 'temes': ACCESS}
+f = C.marca_falten(d, dg(T[:8]), T[:8])
+comprova(f == [T[6], T[7]] and not d.get('falten_dub') and d.get('falt_f2') == 'la llista de la fitxa',
+         'falten els dos últims i la fitxa de l\'Access els porta: confirmat per la llista de la fitxa')
+d = {'carpeta': 'seguit', 'titol': 'Disc Sense Segona Font', '_art': 'Ningu', 'fonts': {'Discogs': 'x'}, 'temes': ACCESS, 'auto': ['temes']}
+f = C.marca_falten(d, dg(T[:8]), T[:8])
+comprova(not f and len(d.get('falten_dub') or []) == 2, 'la mateixa llista posada pel programa no confirma res')
+d = {'carpeta': 'seguit', 'titol': 'Disc Sense Segona Font', '_art': 'Ningu', 'fonts': {'Discogs': 'x'}, 'temes': ACCESS[:6]}
+f = C.marca_falten(d, dg(T[:8]), T[:8])
+comprova(not f and len(d.get('falten_dub') or []) == 2, 'fitxa de l\'Access amb els mateixos temes que la carpeta: sense confirmar')
+# Demolition 23: «-Final» enganxat al final de tots els temes; Bob Seger And The Silver Bullet Band
+FIN = [t + '-Final' for t in T[:8]]
+comprova(comu.treu_cua_repetida(FIN, 5) == T[:8], '«-Final» al final de tots els temes es treu')
+comprova(comu.treu_cua_repetida(['Spider-Man', 'Ant-Man', 'Bat-Man', 'Other Song'], 3)[0] == 'Spider-Man', '«Spider-Man» es queda')
+comprova(not C.edicio_no_encaixa(FIN, {'temes': dg(T[:8])}), 'carpeta amb «-Final» a cada tema: l\'edició encaixa')
+comprova(comu.mateix_artista('Bob Seger', comu.sense_banda('Bob Seger And The Silver Bullet Band'))
+         and comu.sense_banda('Hall & Oates') == 'Hall & Oates', '«X And The Banda» és el mateix músic; «Hall & Oates» no es parteix')
+
 print('\n' + ('TOT OK' if not mal else f'{mal} MAL'))
 sys.exit(1 if mal else 0)
