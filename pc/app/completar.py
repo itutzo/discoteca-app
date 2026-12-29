@@ -6107,7 +6107,8 @@ def revisa_versions(n=100, id_=None):
     cua = [d for d in discs if d.get('carpeta') and d.get('temes') and not cancons_soltes(artistes.get(str(d.get('artista')), ''), d.get('titol', ''))
            and (not d.get('ver_rev') or d.get('ver_m') != d.get('nas_m') or d['ver_rev'] < vell
                 # reedicions sense any (abans no es buscava als crèdits ni a MusicBrainz): un cop més (28/12/2026)
-                or ((d.get('versio') or {}).get('re') and not d['versio'].get('any') and d.get('ver_any') != VER_ANY))]
+                or ((d.get('versio') or {}).get('re') and not d['versio'].get('any') and d.get('ver_any') != VER_ANY
+                    and d.get('ver_pend') != AVUI))]      # MusicBrainz no ha respost avui: demà (el manteniment per voltes repetia els mateixos 100)
     cua.sort(key=lambda d: d.get('ver_pend') or '')     # els que esperen MusicBrainz, al final: no tapen la resta
     cua = cua[:n]
     if id_ is not None:     # «Completa aquest disc»: també quina edició és, encara que ja s'hagués mirat (28/12/2026)
