@@ -82,11 +82,26 @@ carpeta(c, [(4623745, p + "11 - Murray Ostril- ''...they Don't Sleep Anymore On 
 fs, resten = passa({'carpeta': c, 'temes': []})
 comprova(len(fs) == 3 and all(f.startswith(p) for f in fs) and not resten, 'Godspeed: les còpies «11 - …», «16 - …» fora; es queden les del format')
 
-# 5. no són còpies: mateix número, mides diferents (Stereomud, Screaming Jets) -> no es toca res
+# 5. mateix número i títol, mides diferents (Stereomud, Screaming Jets): es queda el més gros (norma 29/12/2026)
 c = 'Stereomud - 2001 - Perfect Self'
 carpeta(c, [(8540221, '06 Steppin Away 1.mp3'), (1746320, '06 Steppin Away.mp3'), (9128483, '05 Pain.mp3')])
+d5 = {'carpeta': c, 'temes': [], 'bitrate': '192', 'br': 3}
+fs, resten = passa(d5)
+r6 = os.path.join(nas, c, 'Stereomud - Perfect Self - 06 - Steppin Away.mp3')
+comprova(len(fs) == 2 and os.path.exists(r6) and os.path.getsize(r6) == 8540221 and not resten,
+         'Stereomud: dels dos «06» es queda el més gros (8,5 MB), amb el nom net i el format')
+comprova(not d5.get('bitrate') and d5.get('bitrate_abans') == '192' and 'br' not in d5,
+         'Stereomud: el bitrate es torna a calcular (el d\'abans queda a bitrate_abans)')
+c = 'Screaming Jets, The - 1991 - All For One'
+carpeta(c, [(3000000, '09 Sister Tease (1).mp3'), (5000000, '09 Sister Tease.mp3'), (4000000, '08 Shine On.mp3')])
 fs, resten = passa({'carpeta': c, 'temes': []})
-comprova(len(fs) == 3 and '06 Steppin Away.mp3' in fs, 'Stereomud: dos «06» de mida diferent no són còpies; no es toca res')
+r9 = os.path.join(nas, c, 'The Screaming Jets - All For One - 09 - Sister Tease.mp3')
+comprova(os.path.exists(r9) and os.path.getsize(r9) == 5000000 and not any('(1)' in f for f in fs),
+         'Screaming Jets: es queda el «09» més gros; la còpia «(1)» fora')
+c = 'Grup - 2001 - Dos Deu'
+carpeta(c, [(4100000, '10 Needle.mp3'), (2000000, '10 Needle (Live).mp3'), (4000000, '08 Shine On.mp3')])
+fs, resten = passa({'carpeta': c, 'temes': []})
+comprova(sum('Needle' in f for f in fs) == 2, 'dos «10» amb títols diferents («Needle» i «Needle (Live)»): no es toca res')
 
 # 6. «Vonray - Vonray- 01 - Inside Out»
 c = 'Vonray - 2003 - Vonray'
