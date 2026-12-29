@@ -189,4 +189,15 @@ comprova(d['carpeta'] == 'Ben Harper - 1994 - Welcome To The Cruel World' and os
 C.formata_arxius(d, nas)
 comprova(os.listdir(os.path.join(nas, d['carpeta'])) == ['Ben Harper - Welcome To The Cruel World - 01 - The Three Of Us.mp3'], 'Ben Harper: els arxius també')
 
+# 13. la correcció de temes amb Discogs no fa dos temes amb el mateix títol (Last Splash: «Roi» -> «Roi (Reprise)»)
+alf = ['Cannonball', 'Divine Hammer', 'Do You Love Me Now', "Drivin' On 9", 'Flipside', 'Hag', 'I Just Wanna Get Along', 'Invisible Man',
+       'Mad Lucas', 'New Year', 'No Aloha', 'Roi (Reprise)', 'Roi', 'S.O.S', 'Saints']
+dgl = ['New Year', 'Cannonball', 'Invisible Man', 'No Aloha', 'Roi', 'Do You Love Me Now?', 'Flipside', 'I Just Wanna Get Along', 'Mad Lucas',
+       'Divine Hammer', 'S.O.S.', 'Hag', 'Saints', "Drivin' On 9", 'Roi (Reprise)']
+for ordre in (alf, alf[:11] + ['Roi', 'Roi (Reprise)'] + alf[13:], list(reversed(alf))):
+    d = {'titol': 'Last Splash', 'temes': [['', t, '', '', 0, 0, 0] for t in ordre]}
+    C.corregeix_temes(d, [{'n': str(i + 1), 'titol': t} for i, t in enumerate(dgl)])
+    tits = [t[1] for t in d['temes']]
+    comprova(tits.count('Roi') == 1 and tits.count('Roi (Reprise)') == 1 and len(set(tits)) == 15, 'correcció de temes: «Roi» i «Roi (Reprise)» es queden cadascun el seu títol')
+
 print('\nTOT OK' if not MAL else f'\n{len(MAL)} MAL')
