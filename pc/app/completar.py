@@ -1257,6 +1257,43 @@ def copies_arxius(d, arrel):
     return out
 
 
+CAMI_MAX = 235
+
+
+def desti_paperera(paperera, rel, origen):
+    """On va un arxiu o una carpeta dins de «.Paperera duplicats <data>», sense passar mai del límit de camins de
+    Windows (260 caràcters): el Synology Drive no puja un moviment amb el camí més llarg («Failed to CreateFile») i
+    el NAS torna a baixar l'arxiu al lloc vell (29/12/2026: Coheed And Cambria i Monk, 4 arxius que tornaven a la
+    carpeta). Si el camí seria massa llarg, s'escurça el nom de la carpeta dins de la paperera i, si encara cal, el
+    de l'arxiu; si el destí ja existeix, s'hi afegeix «~2», «~3»…"""
+    parts = rel.replace('/', os.sep).split(os.sep)
+    carpeta, resta = parts[0], os.sep.join(parts[1:])
+    es_carpeta = os.path.isdir(origen)
+    if es_carpeta:
+        dins = max((len(os.path.relpath(os.path.join(r, f), origen)) for r, _, fs in os.walk(origen) for f in fs), default=0)
+        dins += 1 if dins else 0
+    else:
+        dins = len(resta) + (1 if resta else 0)
+    sobra = len(paperera) + 1 + len(carpeta) + dins + 3 - CAMI_MAX
+    if sobra > 0:
+        if es_carpeta or resta:
+            carpeta = carpeta[:max(12, len(carpeta) - sobra)].rstrip(' .-–—,')
+        sobra = len(paperera) + 1 + len(carpeta) + dins + 3 - CAMI_MAX
+        if sobra > 0 and not es_carpeta:
+            nom, e = os.path.splitext(parts[-1])
+            parts[-1] = nom[:max(12, len(nom) - sobra)].rstrip(' .-–—,') + e
+            resta = os.sep.join(parts[1:])
+            if not resta:
+                carpeta = parts[0]
+    base = os.path.join(paperera, carpeta, resta) if resta else os.path.join(paperera, carpeta)
+    desti, n = base, 1
+    while os.path.exists(desti):
+        n += 1
+        b, e = ('', '') if es_carpeta else os.path.splitext(base)
+        desti = f'{b}~{n}{e}' if not es_carpeta else f'{base}~{n}'
+    return desti
+
+
 def bitrate_de_nou(d):
     """Els arxius de la carpeta han canviat per uns de més qualitat: el bitrate de la fitxa es torna a calcular
     sempre, també si era de l'Access o escrit a mà (norma de l'Ignasi, 29/12/2026: «hi haurà que actualitzar el
@@ -1286,7 +1323,7 @@ def treu_copies_arxius(discs, arrel, mtimes, forca=False):
         qualitat = False
         for x_ in copies_arxius(d, arrel):
             f, bo = x_[:2]
-            desti = os.path.join(paperera, os.path.relpath(f, arrel))
+            desti = desti_paperera(paperera, os.path.relpath(f, arrel), f)
             try:
                 os.makedirs(os.path.dirname(desti), exist_ok=True)
                 if os.path.exists(desti):
@@ -1400,7 +1437,7 @@ def treu_formats_repetits(discs, arrel, mtimes):
         if r:
             fora, rutes = r
             for f in rutes:
-                desti = os.path.join(paperera, os.path.relpath(f, arrel))
+                desti = desti_paperera(paperera, os.path.relpath(f, arrel), f)
                 try:
                     os.makedirs(os.path.dirname(desti), exist_ok=True)
                     if os.path.exists(desti):
@@ -1706,7 +1743,7 @@ def treu_carpetes_bessones(discs, arrel, mtimes, informe):
         for fora in cs:
             if fora == queda:
                 continue
-            desti = os.path.join(paperera, fora)
+            desti = desti_paperera(paperera, fora, os.path.join(arrel, fora))
             try:
                 os.makedirs(paperera, exist_ok=True)
                 if os.path.exists(desti):
@@ -1759,7 +1796,7 @@ def treu_carpetes_buides(discs, arrel, mtimes, informe):
             continue
         if recent or exts - RESTES:
             continue
-        desti = os.path.join(paperera, c)
+        desti = desti_paperera(paperera, c, os.path.join(arrel, c))
         try:
             os.makedirs(paperera, exist_ok=True)
             if os.path.exists(desti):
@@ -1847,7 +1884,7 @@ def treu_carpetes_repetides(discs, arrel, mtimes, informe):
         q_c, q_d = qualitat_carpeta(os.path.join(arrel, c)), qualitat_carpeta(os.path.join(arrel, cd))
         nova_millor = q_c[0] > q_d[0] or (q_c[0] == q_d[0] and q_c[1] > 1.05 * q_d[1])
         fora, queda = (cd, c) if nova_millor else (c, cd)
-        desti = os.path.join(paperera, fora)
+        desti = desti_paperera(paperera, fora, os.path.join(arrel, fora))
         try:
             os.makedirs(paperera, exist_ok=True)
             if os.path.exists(desti):
@@ -2108,7 +2145,7 @@ def substitueix_incomplets(discs, arrel, mtimes, informe):
             informe.append(f'Disc incomplet substituït: «{cb}» -> «{c}»; a la nova no hi ha ' +
                            ', '.join(f'«{f}»' for _, f in sols) + f' (és a la carpeta vella, a «.Paperera duplicats {AVUI}»)')
         sols = []
-        desti = os.path.join(paperera, cb)
+        desti = desti_paperera(paperera, cb, os.path.join(arrel, cb))
         try:
             os.makedirs(paperera, exist_ok=True)
             if os.path.exists(desti):
@@ -2217,7 +2254,7 @@ def ajunta_carpetes_partides(discs, arrel, mtimes, informe):
             pass
 
     def a_paperera(c):
-        desti = os.path.join(paperera, c)
+        desti = desti_paperera(paperera, c, os.path.join(arrel, c))
         os.makedirs(paperera, exist_ok=True)
         if os.path.exists(desti):
             desti = f'{desti} ({int(time.time())})'
@@ -6133,7 +6170,7 @@ def parteix_carpetes_discs(arrel):
                 paperera = os.path.join(arrel, f'.Paperera duplicats {AVUI}')
                 try:
                     os.makedirs(paperera, exist_ok=True)
-                    d_pap = os.path.join(paperera, e.name)
+                    d_pap = desti_paperera(paperera, e.name, e.path)
                     if os.path.exists(d_pap):
                         d_pap = f'{d_pap} ({int(time.time())})'
                     os.rename(e.path, d_pap)

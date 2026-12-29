@@ -240,4 +240,16 @@ c = 'Grup - 2002 - Dos Discos'
 carpeta(c, [(5000, 'CD1 - 01 - Intro.mp3'), (5000, 'CD2 - 01 - Intro.mp3')])
 comprova(not C.copies_arxius({'carpeta': c, 'temes': []}, nas), 'mateix número a dos discos diferents: no són còpies')
 
+# camins llargs a la paperera (29/12/2026, Coheed And Cambria): mai més de 240 caràcters, o el Synology no puja el moviment
+c = "Coheed And Cambria - 2005 - Good Apollo I'm Burning Star IV, Volume One From Fear Through The Eyes Of Madness"
+f = "Coheed And Cambria - Good Apollo I'm Burning Star IV, Volume One From Fear Through The Eyes Of Madness - 12 - The Willing Well I Fuel For The Feeding End.mp3"
+carpeta(c, [(1, f)])
+pap = os.path.join('C:' + os.sep + 'SynologyMusic', 'Mi Musica', '.Paperera duplicats 2026-12-29')
+d1 = C.desti_paperera(pap, os.path.join(c, f), os.path.join(nas, c, f))
+d2 = C.desti_paperera(pap, c, os.path.join(nas, c))
+comprova(len(d1) <= 240 and d1.endswith('.mp3') and ' - 12 - ' in d1, 'arxiu amb el camí massa llarg: a la paperera amb el nom de carpeta escurçat (%d caràcters)' % len(d1))
+comprova(len(d2) + 1 + len(f) <= 240, 'carpeta amb arxius de nom llarg: a la paperera amb el nom escurçat')
+carpeta('Grup - 2000 - Disc', ['01 - Un.mp3'])
+comprova(C.desti_paperera(pap, 'Grup - 2000 - Disc', os.path.join(nas, 'Grup - 2000 - Disc')) == os.path.join(pap, 'Grup - 2000 - Disc'), 'camí curt: el nom no canvia')
+
 print('\nTOT OK' if not MAL else f'\n{len(MAL)} MAL')
