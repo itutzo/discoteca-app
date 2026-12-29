@@ -2849,6 +2849,7 @@ def revisa_titols(n=100):
     finally:
         desador.desa()
     log(f'Títols: {len(cua)} discos antics buscats a Discogs, {trobats} trobats, {corregits} títols o artistes corregits')
+    return len(cua)
 
 
 # ------------------------------------------------------------------ completar un disc
@@ -3465,8 +3466,16 @@ def completa(d, artistes, estils_meus):
         d['font_fallada'] = sorted(fallades)
     else:
         d.pop('font_fallada', None)
-    if canvis:
-        d['revisar'] = True
+    # 29/12/2026: «Incomplets» no es buidava mai perquè a molts discos cap font té els compositors. Si totes les
+    # fonts han respost (Discogs amb les altres edicions, MusicBrainz) i encara en falten, s'apunta (`comp_cap`):
+    # el disc ja no compta com a incomplet per això i la fitxa diu «cap font en té»
+    sense_c = any(len(t) > 2 and not t[2] and not _SENSE_AUTOR.match(str(t[1] or '')) for t in d.get('temes') or [])
+    if not sense_c:
+        d.pop('comp_cap', None)
+    elif not fallades and (dg or mb) and (d.get('comp_ed') or not (dg and dg.get('master_id'))):
+        d['comp_cap'] = AVUI
+    if not fallades:
+        d['comp_v'] = COMP_VERSIO
     if d.get('estat') == 'pendent' and (am or dg or mb or ap):
         d.pop('estat')
     if ap:
@@ -3809,9 +3818,14 @@ _SENSE_AUTOR = re.compile(r'^\W*(silence|silent( track)?|no song|no audio|empty 
                           r'sin t[ií]tulo|hidden track|blank|data track|no title)\W*$|^\W*$', re.I)
 
 
+COMP_VERSIO = 1     # manera de buscar compositors (crèdits generals i altres edicions de Discogs, 29/12/2026)
+
+
 def incomplet(d):
     if any(not d.get(k) for k in CLAUS_COMPLET):
         return True
+    if d.get('comp_cap'):        # cap font té els compositors que falten (29/12/2026): no fa el disc incomplet
+        return False
     # temes sense compositor (un silenci o una pista sense títol no en tenen: no fan el disc incomplet per sempre)
     return any(len(t) > 2 and not t[2] and not _SENSE_AUTOR.match(str(t[1] or '')) for t in d.get('temes', []))
 
@@ -4429,8 +4443,14 @@ def tanda(mode, n, id_=None):
             # discos ja repassats que es van quedar sense bitrate: es tornen a provar un cop
             sense_br = [d for d in discs if d.get('carpeta') and (not d.get('bitrate') and d.get('proc') or d.get('bitrate') == 'VBR')
                         and (d.get('br') or 0) < 3 and d.get('estat') != 'pendent']
+            # discos ja repassats als quals falten compositors: un cop més amb la manera nova de buscar-los
+            # (crèdits generals i altres edicions de Discogs, memòria de MusicBrainz), sense esperar els 90 dies
+            comp = [d for d in discs if d.get('estat') != 'pendent' and d.get('proc') and d.get('comp_v') != COMP_VERSIO
+                    and incomplet(d) and not d.get('font_fallada')]
             ja = {id(x) for x in pend + sense_br}
             cua = pend + sense_br + mai + [d for d in falten if id(d) not in ja]
+            ja = {id(x) for x in cua}
+            cua += [d for d in comp if id(d) not in ja]
     total = min(n, len(cua))
     log(f'Tanda «{mode}»: {total} discos')
     fets, compte = 0, {'dg': 0, 'mb': 0}
@@ -5762,7 +5782,7 @@ def revisa_caratules(n=100):
                     posades += 1
         desa('discs.json', discs)
     log(f'Caràtules: {len(fets)} discos sense caràtula mirats a Apple Music, {posades} posades')
-    return posades
+    return len(fets)
 
 
 def revisa_falten(n=150):
@@ -6855,7 +6875,17 @@ def completa_un_disc(id_, t0):
             except Exception as e:
                 log(f'{nom}: error {e!r}')
 
-    clau = lambda d: [d.get(k) for k in ('artista', 'titol', 'any', 'temes', 'carpeta', 'temes_corregits', 'ident_temes')] if d else None
+    # el guardià del NAS només cal si canvia un nom: el compositor i la ★ d'un tema no toquen cap carpeta ni arxiu
+    # (29/12/2026: «Dig», 28 s de guardià només per haver afegit compositors)
+    clau = lambda d: ([d.get(k) for k in ('artista', 'titol', 'any', 'carpeta', 'temes_corregits', 'ident_temes')]
+                      + [[t[0], t[1], t[3] if len(t) > 3 else ''] for t in d.get('temes') or []]) if d else None
+
+    def cal_edicio():
+        # l'edició de la carpeta ja mirada fa menys de 30 dies i sense res pendent no es torna a mirar (6-8 consultes)
+        d = el_disc() or {}
+        v = d.get('versio') or {}
+        return (not d.get('ver_rev') or d['ver_rev'] < fa_dies(30) or d.get('ver_m') != d.get('nas_m') or d.get('ver_pend')
+                or (v.get('re') and not v.get('any')))
     fets = 0
     fonts.MB_FORCA = True       # un disc demanat a mà: s'insisteix més amb MusicBrainz (29/12/2026)
     fonts.MB_AVIS = lambda i, n: estat(f'MusicBrainz no respon; intent {i} de {n}…')
@@ -6864,7 +6894,9 @@ def completa_un_disc(id_, t0):
         passos(('Pendents', lambda: repara_pendents(id_)), ('Pendents', lambda: repara_artista_any(id_)),
                ('Caràtules no quadrades', lambda: revisa_caratules_girades(1, id_)))
         fets = tanda('disc', 1, id_)
-        passos(("Any de l'original", lambda: revisa_anys(1, id_)), ('Edicions', lambda: revisa_versions(1, id_)))
+        passos(("Any de l'original", lambda: revisa_anys(1, id_)))
+        if cal_edicio():
+            passos(('Edicions', lambda: revisa_versions(1, id_)))
         disc_llest(id_, abans or {})
         despres = el_disc()
         c = (despres or {}).get('carpeta')
@@ -6877,6 +6909,8 @@ def completa_un_disc(id_, t0):
 
         def so_disc():
             import so
+            if (llegeix('so.json', {}).get(str(id_)) or {}).get('v'):
+                return                  # el so d'aquest disc ja és analitzat: no es torna a baixar
             so.analitza(id_=id_, estat=estat)
         passos(('So', so_disc))
         estat(f'Fet (disc): {fets} discos amb dades noves en {int(time.time() - t0)} s · {datetime.datetime.now():%d/%m %H:%M}')
@@ -6885,6 +6919,73 @@ def completa_un_disc(id_, t0):
         estat(f'Error: {e}')
     finally:
         fonts._am_nav.tanca()
+
+
+# Revisions de manteniment de la tasca diària: (nom, funció, clau del config.ini, discos per volta, necessita MusicBrainz)
+def _passos_manteniment():
+    return (('Temes que falten', revisa_falten, 'falten_per_nit', 150, True),
+            ('Caràtules', revisa_caratules, 'caratules_per_nit', 100, False),
+            ('Caràtules no quadrades', revisa_caratules_girades, 'caratules_per_nit', 100, False),
+            ('Títols', revisa_titols, 'titols_per_nit', 100, False),
+            ('Edicions', revisa_versions, 'edicions_per_nit', 100, False),
+            ("Any de l'original", revisa_anys, 'anys_per_nit', 200, True),
+            ('Estils per coincidència de fonts', revisa_estils, 'estils_per_nit', 200, True))
+
+
+def manteniment(minuts):
+    """Les revisions de manteniment per temps, no per quotes (29/12/2026, Ignasi: àgil i sense esperar dies).
+    Abans cada revisió feia una quota fixa per nit (150 discos de «falten», 100 d'edicions, 200 d'anys…) encara que
+    acabés en mitja hora: posar-se al dia volia setmanes. Ara la primera volta es fa sempre sencera, com abans, i
+    després es continua fent voltes mentre quedi feina i temps (`manteniment_minuts` al config.ini, 90 per defecte;
+    el botó «Posa't al dia», `aldia_minuts`, 480). Una revisió surt de la roda quan ja no té res a fer (torna menys
+    discos que la quota) o falla; les que depenen de MusicBrainz se salten la volta si MusicBrainz és en pausa."""
+    fi = time.time() + max(0, minuts) * 60
+    viu = {p[0]: True for p in _passos_manteniment()}
+    total = {p[0]: 0 for p in _passos_manteniment()}
+    volta = 0
+    while any(viu.values()) and volta < 40:
+        volta += 1
+        feina = False
+        for nom, pas, clau, quota, vol_mb in _passos_manteniment():
+            if not viu[nom]:
+                continue
+            if volta > 1:
+                if time.time() >= fi:
+                    viu[nom] = False
+                    continue
+                if vol_mb and comu.mb_caigut() > 0:
+                    continue                    # MusicBrainz no respon ara: no s'hi insisteix, potser a la volta següent
+            q = int(CFG.get(clau, quota) or quota)
+            t = time.time()
+            try:
+                r = pas(q)
+            except Exception as e:
+                log(f'{nom}: error {e!r}')
+                viu[nom] = False
+                continue
+            r = r if isinstance(r, int) and not isinstance(r, bool) else 0
+            total[nom] += r
+            if r < q or time.time() - t < 2:    # cua acabada (o no ha fet res): fora de la roda
+                viu[nom] = False
+            else:
+                feina = True
+        if not feina:
+            break
+    if volta > 1:
+        log('Manteniment: ' + str(volta) + ' voltes (' + ', '.join(f'{k}: {v}' for k, v in total.items() if v) + ')')
+    return sum(total.values())
+
+
+def apunta_salut(mode, t0, fets=None, error=''):
+    """Desa a `dades/salut.json` quan ha acabat cada feina i què ha fet (panell «Estat de la Discoteca», 29/12/2026)."""
+    try:
+        j = llegeix('salut.json', {})
+        j[mode] = {'inici': datetime.datetime.fromtimestamp(t0).isoformat(timespec='seconds'),
+                   'fi': datetime.datetime.now().isoformat(timespec='seconds'),
+                   'min': round((time.time() - t0) / 60, 1), 'fets': fets, 'error': error, 'resum': resum() if not error else ''}
+        desa('salut.json', j)
+    except Exception as e:
+        log(f'Estat de la Discoteca: error {e!r}')
 
 
 def main():
@@ -6915,6 +7016,12 @@ def main():
         else:
             log(f'«{a.mode}» no s\'ha fet: la feina «{altra}» encara és en marxa i ja ho farà')
         return
+    # «Posa't al dia» (29/12/2026): el mateix que la tasca diària, però sense límit de discos i amb més temps
+    # per a les revisions, fins que no quedi res pendent (botó d'Eines)
+    aldia = a.mode == 'aldia'
+    mode_dit = a.mode
+    if aldia:
+        a.mode, a.n = 'nit', max(a.n, 5000)
     try:
         comu.aplica_canvis_mobil()
     except Exception as e:
@@ -7012,34 +7119,7 @@ def main():
             except Exception as e:
                 fets_nous = 0
                 log(f'Discos nous: error {e!r}')
-            try:
-                revisa_falten(int(CFG.get('falten_per_nit', 150) or 150))
-            except Exception as e:
-                log(f'Temes que falten: error {e!r}')
-            try:
-                revisa_caratules(int(CFG.get('caratules_per_nit', 100) or 100))
-            except Exception as e:
-                log(f'Caràtules: error {e!r}')
-            try:
-                revisa_caratules_girades(int(CFG.get('caratules_per_nit', 100) or 100))
-            except Exception as e:
-                log(f'Caràtules no quadrades: error {e!r}')
-            try:
-                revisa_titols(int(CFG.get('titols_per_nit', 100) or 100))
-            except Exception as e:
-                log(f'Títols: error {e!r}')
-            try:
-                revisa_versions(int(CFG.get('edicions_per_nit', 100) or 100))
-            except Exception as e:
-                log(f'Edicions: error {e!r}')
-            try:
-                revisa_anys(int(CFG.get('anys_per_nit', 200) or 200))
-            except Exception as e:
-                log(f"Any de l'original: error {e!r}")
-            try:
-                revisa_estils(int(CFG.get('estils_per_nit', 200) or 200))
-            except Exception as e:
-                log(f'Estils per coincidència de fonts: error {e!r}')
+            manteniment(int(CFG.get('aldia_minuts', 480) or 480) if aldia else int(CFG.get('manteniment_minuts', 90) or 90))
         try:
             arregla_noms_nas()
         except Exception as e:
@@ -7152,10 +7232,12 @@ def main():
                 plex.mapeja_tots()
             except Exception as e:
                 log(f'Plex: error {e!r}')
-        estat(f'Fet ({a.mode}): {fets} discos amb dades noves en {int((time.time() - t0) / 60)} min · {resum()} · {datetime.datetime.now():%d/%m %H:%M}')
+        estat(f'Fet ({mode_dit}): {fets} discos amb dades noves en {int((time.time() - t0) / 60)} min · {resum()} · {datetime.datetime.now():%d/%m %H:%M}')
+        apunta_salut(mode_dit, t0, fets)
     except Exception as e:
         log(f'ERROR general: {e!r}')
         estat(f'Error: {e}')
+        apunta_salut(mode_dit, t0, error=repr(e))
     finally:
         fonts._am_nav.tanca()
 

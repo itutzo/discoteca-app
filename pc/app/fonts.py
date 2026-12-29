@@ -38,10 +38,28 @@ class ErrorHTTP(Exception):
 
 
 _refusat = {}       # Last.fm: si refusa la clau (HTTP 403), no s'hi torna en tota l'execució (07/12/2026)
+_LFM_REFUSAT = os.path.join(comu.CONFIG_DIR, 'lastfm_refusat.txt')
+
+
+def _lastfm_refusat(marca=False):
+    """Last.fm és de pagament des de l'1/12/2026 i refusa la clau (403). Cada execució (també cada «Completa aquest
+    disc») ho tornava a provar i deixava l'error al registre. Ara el refús es recorda 7 dies entre execucions
+    (arxiu fora de Dropbox); passats 7 dies es prova un cop, per si la clau torna a valer. Les dades ja desades
+    de Last.fm es queden."""
+    try:
+        if marca:
+            with open(_LFM_REFUSAT, 'w', encoding='utf-8') as f:
+                f.write(str(time.time()))
+            return True
+        return time.time() - os.path.getmtime(_LFM_REFUSAT) < 7 * 86400
+    except OSError:
+        return False
 
 
 def get(url, headers=None, json_=False, binari=False, intents=3):
     host = urllib.parse.urlparse(url).netloc
+    if host == 'ws.audioscrobbler.com' and host not in _refusat and _lastfm_refusat():
+        _refusat[host] = 403
     if host in _refusat:
         raise ErrorHTTP(_refusat[host])
     espera = PAUSA.get(host, 1.0) - (time.time() - _ultim.get(host, 0))
@@ -91,7 +109,8 @@ def get(url, headers=None, json_=False, binari=False, intents=3):
                 except Exception:
                     motiu = 'sense motiu'
                 _refusat[host] = code
-                log(f'  Last.fm refusa les consultes (HTTP 403, {motiu}); no es torna a provar fins a la propera execució')
+                _lastfm_refusat(marca=True)
+                log(f'  Last.fm refusa les consultes (HTTP 403, {motiu}); no es torna a provar fins d\'aquí a 7 dies')
             if code >= 400:
                 raise ErrorHTTP(code)
             if binari:

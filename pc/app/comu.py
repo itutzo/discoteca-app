@@ -597,7 +597,7 @@ def nas_connectat(cache=120):
         ok, motiu = syno_en_marxa()
     if not ok and _nas['ok']:
         log(f'  NAS: {motiu}; no es canvia cap nom de carpeta ni d\'arxiu fins que torni la connexió')
-    _nas.update(t=time.time(), ok=ok)
+    _nas.update(t=time.time(), ok=ok, motiu=motiu or '')
     return ok
 
 
