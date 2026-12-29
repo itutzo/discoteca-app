@@ -5276,7 +5276,7 @@ def millor_edicio(meus, rel, max_prova=6):
 
 TEMES_ENCAIXA = 0.6
 FALT_VERSIO = 4         # 29/12/2026: «[No Song]», «(no audio)» de Discogs són silencis, no cançons que falten.
-FALT_VERSIO = 9     # 29/12/2026 14:10: pistes de vídeo d'un CD amb el mateix títol que una cançó (Mando Diao, HIM), pista 0 repetida (Whiskeytown), arxiu del mateix número amb el títol semblant (Jack Bruce, Porno For Pyros), AllMusic com a segona font. Abans 8: 29/12/2026: una carpeta amb un sol disc d'una edició de diversos discos (Gun, Deluxe). Abans 7: xerrades, «Untitled 2» i temes «[Unlisted]» no compten. Abans 6: 29/12/2026: fitxes sense enllaç a MusicBrainz: el disc es busca per artista i títol
+FALT_VERSIO = 10     # 29/12/2026 14:10: pistes de vídeo d'un CD amb el mateix títol que una cançó (Mando Diao, HIM), pista 0 repetida (Whiskeytown), arxiu del mateix número amb el títol semblant (Jack Bruce, Porno For Pyros), AllMusic com a segona font. Abans 8: 29/12/2026: una carpeta amb un sol disc d'una edició de diversos discos (Gun, Deluxe). Abans 7: xerrades, «Untitled 2» i temes «[Unlisted]» no compten. Abans 6: 29/12/2026: fitxes sense enllaç a MusicBrainz: el disc es busca per artista i títol
 #FALT_VERSIO = 3         # 28/12/2026: els temes extra d'una edició ampliada que la carpeta no té no són «falten».
 # 27/12/2026: les cançons que falten es comparen amb els arxius de la carpeta, no amb la llista de la fitxa (fitxes de l'Access)
 TCOR_VERSIO = 2         # 21/11/2026: temes aparellats un a un, signes i parèntesis de Discogs, edició pels temes
@@ -5294,8 +5294,8 @@ def artista_variant(art_dg, nom_art, titol_dg, titol):
     return comu.NT(titol_dg or '') == comu.NT(titol or '') or comu.tema_igual(titol_dg or '', titol or '')
 
 
-_FARCIT = re.compile(r'^\W*untitled\s*[\(\[][^\)\]]*[\)\]]\W*$|^\W*(silence|silent( track)?|no song|no audio|empty track|untitled(\s*#?\d+)?|sin titulo|sense titol|hidden track|blank|data track|enhanced( cd)?( content)?|\[?no title\]?)\W*$'
-                     r'|\bbanter\b|[\(\[]\s*(unlisted|hidden)( track)?\s*[\)\]]|\bvideo\b|\bvídeo\b|\bmaking of\b|\bdocumentary\b|\binterview\b|\bentrevista\b', re.I)
+_FARCIT = re.compile(r'^\W*untitled\s*[\(\[][^\)\]]*[\)\]]\W*$|^\W*(silence|silent( track)?|no song|no audio|empty track|untitled(\s*#?\d+)?|sin titulo|sense titol|hidden\s*track|(untitled\s+)?bonus(\s*track)?|blank|data track|enhanced( cd)?( content)?|\[?no title\]?)\W*$'
+                     r'|\bbanter\b|[\(\[]\s*(unlisted|hidden)(\s*track)?\s*[\)\]]|\bvideo\b|\bvídeo\b|\bmaking of\b|\bdocumentary\b|\binterview\b|\bentrevista\b', re.I)
 
 
 def tema_de_farciment(t):
@@ -5340,7 +5340,25 @@ def pistes_de_musica(temes, pos='n', tit='titol'):
                                         for k, u in enumerate(temes)):
             continue
         out.append(t)
+    # 29/12/2026 (Lindsey Buckingham «Gift Of Screws», LP amb el CD dins: A1-B5 i CD-1 a CD-10; Vintage Trouble
+    # «EP I»): la mateixa llista dues vegades seguides (els mateixos títols en el mateix ordre) és el disc un sol cop
+    n2 = len(out) // 2
+    if n2 >= 2 and len(out) == 2 * n2:
+        k1, k2 = [comu.NT(t.get(tit)) for t in out[:n2]], [comu.NT(t.get(tit)) for t in out[n2:]]
+        if k1 == k2 and all(k1) and len(set(k1)) == n2:
+            out = out[:n2]
     return out
+
+
+def edicio_no_encaixa(temes_c, rel):
+    """L'edició de Discogs enllaçada no és el disc de la carpeta (29/12/2026: Wilco «Schmilco» enllaçat a un casset
+    de rap, 0 de 12 temes; una carpeta de maquetes enllaçada al disc oficial, 1 de 16): menys de la meitat dels
+    temes de la carpeta (3 o més) s'aparellen amb els de l'edició. Llavors no es pot dir que «falten cançons»."""
+    meus = [t for t in temes_c or [] if NT(t) and not tema_de_farciment(t)]
+    seus = [t.get('titol') for t in pistes_de_musica((rel or {}).get('temes')) if NT(t.get('titol'))]
+    if len(meus) < 3 or not seus:
+        return False
+    return len(comu.aparella_temes(meus, seus)) < 0.5 * len(meus)
 
 
 def _titol_semblant(a, b):
@@ -5869,6 +5887,7 @@ def revisa_falten(n=150):
         return 0
     resultat = {}
     errors_f = 0
+    no_encaixa = set()
     for d in cua:
         try:
             rel = DG.release(d['discogs_release'])
@@ -5887,6 +5906,24 @@ def revisa_falten(n=150):
                     rel = r2
                 else:
                     rel = None          # sense edició bona, no s'avisa de res
+            # 29/12/2026 (Wilco «Schmilco», enllaçat des del novembre a un casset de rap): si l'edició enllaçada no
+            # és el disc de la carpeta, no s'avisa de res; es torna a buscar pels temes de la carpeta i, si es troba
+            # el disc del mateix grup, la fitxa passa a aquesta edició
+            elif rel and d.get('carpeta'):
+                temes_c = temes_carpeta(d)
+                if edicio_no_encaixa(temes_c, rel):
+                    nom = (artistes or {}).get(str(d.get('artista')), '')
+                    r2 = DG.cerca_per_temes(temes_c, d.get('any', ''), d.get('titol', ''), nom)
+                    r2 = (DG.release(r2['id']) or r2) if r2 and r2.get('id') else None
+                    if r2 and not es_video(r2) and not edicio_no_encaixa(temes_c, r2) \
+                            and (not nom or not r2.get('artista') or comu.mateix_artista(nom, r2.get('artista'))
+                                 or comu.mateix_artista(nom, comu.artista_principal(r2.get('artista')))):
+                        log(f"  Discogs: l'edició enllaçada de «{d.get('titol')}» no era la de la carpeta; edició pels temes: {r2.get('url')}")
+                        rel = r2
+                    else:
+                        log(f"  Discogs: l'edició enllaçada de «{d.get('titol')}» no és la de la carpeta ({d.get('carpeta')}); no s'avisa de cançons que falten")
+                        no_encaixa.add(d['id'])
+                        rel = None
         except Exception as e:
             log(f'  Temes que falten: error {e!r}')
             errors_f += 1
@@ -5909,7 +5946,15 @@ def revisa_falten(n=150):
         discs = llegeix('discs.json', [])
         n_falten = 0
         for d in discs:
+            if d.get('id') in no_encaixa:
+                # l'edició enllaçada no és la de la carpeta: cap avís de cançons que falten (camp `ed_no`)
+                for k in ('falten', 'falten_dub', 'falt_f2', 'extres_ed', 'disc_ed', 'falten_altra'):
+                    d.pop(k, None)
+                d['falt_rev'], d['falt_v'], d['falt_c'], d['ed_no'] = AVUI, FALT_VERSIO, d.get('carpeta'), AVUI
+                d['tcor_rev'], d['tcor_v'] = AVUI, TCOR_VERSIO
+                continue
             if d.get('id') in resultat:
+                d.pop('ed_no', None)
                 falten, data, x, nova, extres, dubtosos, f2, fv, ordre, rg_f, disc_ed = resultat[d['id']]
                 if rg_f:
                     d['mb_rg_falt'] = rg_f
