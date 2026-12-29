@@ -627,13 +627,15 @@ function renderSheet(){
     <span class="estat" id="estatFitxa" style="font-size:12px;margin-right:8px"></span><button class="btn" type="button" data-run="disc" data-id="${esc(d.id)}">Completa aquest disc</button>
     ${canWrite?'<button class="btn" type="button" data-edit>Edita</button>':''}</div>
   <div class="body">
-    ${resDisc && String(resDisc.id)===String(d.id) ? `<div class="notice" style="border-color:#3a7">${resDisc.nou.length ? (resDisc.am ? 'Afegit d\'AllMusic: ' : 'Afegit ara: ') + esc(resDisc.nou.join(', ')) + '.' : (resDisc.am ? 'AllMusic no hi afegeix res de nou.' : 'Ara no s\'ha trobat res de nou.')}${resDisc.ff.length ? ' No ' + (resDisc.ff.length>1?'han':'ha') + ' respost: ' + esc(resDisc.ff.join(', ')) + ' (' + esc(resDisc.hora) + '); el programa ho tornarà a provar sol, no cal que hi tornis.' : (resDisc.am ? '' : resDisc.obert ? ' T\'he obert el disc a AllMusic: entra a la seva pàgina i prem «Envia a la Discoteca».' : faltaDades(d).length ? ' Totes les fonts han respost i no tenen el que falta: es pot omplir amb «Edita».' : ' El disc és complet.')}</div>` : ''}
+    ${resDisc && String(resDisc.id)===String(d.id) ? `<div class="notice" style="border-color:#3a7">${resDisc.nou.length ? (resDisc.am ? 'Afegit d\'AllMusic: ' : 'Afegit ara: ') + esc(resDisc.nou.join(', ')) + '.' : (resDisc.am ? 'AllMusic no hi afegeix res: la nota, l\'estil i els compositors ja hi eren.' : 'Ara no s\'ha trobat res de nou.')}${resDisc.ff.length ? ' No ' + (resDisc.ff.length>1?'han':'ha') + ' respost: ' + esc(resDisc.ff.join(', ')) + ' (' + esc(resDisc.hora) + '); el programa ho tornarà a provar sol, no cal que hi tornis.' : (resDisc.am || resDisc.obert ? '' : faltaDades(d).length ? ' Totes les fonts han respost i no tenen el que falta: es pot omplir amb «Edita».' : d.falten?.length ? ' Les dades de la fitxa hi són totes, però a la carpeta hi falten cançons (avís de sota).' : ' Les dades de la fitxa hi són totes.')}</div>` : ''}
+    ${resDisc && String(resDisc.id)===String(d.id) && resDisc.obert && !resDisc.am ? `<div class="notice" style="border-color:#27c"><b>Per afegir-hi les dades d'AllMusic</b> (nota, estil, compositors, temes destacats):<br>1. A la pestanya d'AllMusic que s'ha obert, fes clic al disc per entrar a la seva pàgina.<br>2. Prem <b>Envia a la Discoteca</b> a la barra de dalt del Chrome.<br>La fitxa et dirà què hi ha entrat. Si no ho vols fer ara, no passa res.</div>` : ''}
     ${d.comp_cap && (d.temes||[]).some(t => t.length > 2 && !t[2] && !SENSE_AUTOR.test(String(t[1]||''))) ? `<div class="who2">Compositors: cap font en té dels temes que falten (mirat el ${esc(String(d.comp_cap).split('-').reverse().join('/'))}); es poden escriure amb «Edita».</div>` : ''}
     ${d.estat==='pendent'?'<div class="notice">Pendent de completar: el procés automàtic hi afegirà les dades que falten.</div>':''}
     ${(()=>{ const f = faltaDades(d); if(!f.length) return ''; const ff = (d.font_fallada||[]).join(', '); const quan = d.fall_proper ? `el ${esc(d.fall_proper.split('-').reverse().join('/'))}` : 'a la tasca diària (14:30)'; return ff ? `<div class="who2">Hi falta: ${esc(f.join(', '))}. L'última vegada no ${(d.font_fallada||[]).length>1?'han':'ha'} respost: ${esc(ff)}. El programa ho tornarà a provar sol ${quan}.</div>` : !d.proc ? `<div class="who2">Hi falta: ${esc(f.join(', '))}. Encara no s'ha repassat; es farà sol.</div>` : `<div class="notice">Hi falta: ${esc(f.join(', '))}. Les fonts han respost i no ho tenen; es pot omplir a mà amb «Edita».</div>`; })()}
     ${anyDiferent(d)?`<div class="notice">L'any de la fitxa (${esc(String(d.any).slice(0,4))}) no és el de l'original (${esc(anyOriginal(d))}, segons ${d.any_ok?'les fonts':d.versio?.orig?'Discogs':'el nom de la carpeta'}). ${d.any_dub?`Les fonts no coincideixen (${esc(Object.entries(d.any_dub).map(([k,v])=>k+' '+v).join(', '))}): el programa no el canvia sol; si cal, corregeix-lo amb «Edita».`:d.any_ok?'L\'has canviat a mà: es queda el teu.':'El programa el corregirà sol (la fitxa i la carpeta del NAS) quan el comprovi amb Discogs i MusicBrainz.'}</div>`:''}
     ${d.any_abans!=null&&String(d.any_abans)!==String(d.any||'')&&!anyDiferent(d)?`<div class="who2">Any corregit sol: abans ${esc(String(d.any_abans||'(buit)'))}, ara el de l'original${d.any_fonts?' ('+esc(Object.entries(d.any_fonts).map(([k,v])=>k+' '+v).join(', '))+')':''}.</div>`:''}
     ${d.falten?.length?`<div class="notice">A la carpeta hi falten ${d.falten.length} ${d.falten.length===1?'tema':'temes'} respecte al disc de Discogs${d.falt_f2?' (confirmat amb '+esc(d.falt_f2)+')':''}: ${esc(d.falten.join(', '))}.</div>`:''}
+    ${amLinia(d)}
     ${d.falten_dub?.length?`<div class="who2">Discogs té ${d.falten_dub.length} ${d.falten_dub.length===1?'tema':'temes'} més que la teva carpeta, però no s'ha pogut confirmar amb una segona font (pot ser una altra edició; no compta com a cançons que falten): ${esc(d.falten_dub.join(', '))}.</div>`:''}
     ${d.nova_dif?.c?`<div class="notice">Tens una altra carpeta d'aquest disc, «${esc(d.nova_dif.c)}», amb ${d.nova_dif.nn} temes (aquesta en té ${d.nova_dif.nv}). No s'ha mogut res ni es barregen: ${esc(d.nova_dif.motiu||'')}. Quan n'esborris una, l'altra es queda sola.</div>`:''}
     ${d.falten_altra?.t?.length?`<div class="who2">${d.falten_altra.t.length} ${d.falten_altra.t.length===1?'tema':'temes'} d'aquesta edició no són a aquesta carpeta però els tens a «${esc(d.falten_altra.c)}» (no compten com a cançons que falten).</div>`:''}
@@ -2012,6 +2014,21 @@ document.addEventListener('click', e => { if(e.target.closest('#salutBtn, #salut
    i torna aquí amb les dades (#am=…), que només omplen camps buits. */
 const AM_ENVIA = String.raw`(function(){try{var q=function(s,e){return (e||document).querySelector(s)},t=function(e){return e?(e.innerText||e.textContent||'').replace(/\s+/g,' ').trim():''};if(!/(^|\.)allmusic\.com$/.test(location.hostname)||!q('#trackListing,.allmusicRating,#albumTitle')){alert("Obre primer la pàgina d'un disc a AllMusic.");return}var h=q('#albumTitle'),r=q('.allmusicRating'),m=r&&/ratingAllmusic(\d+)/.exec(r.className),o={v:1,u:location.href.split(/[?#]/)[0],t:(h?(h.innerText||'').trim().split('\n')[0]:'').trim(),a:t(q('#albumArtists')),n:m?+m[1]:0,e:[].map.call(document.querySelectorAll('.styles a'),t),tr:[]};[].forEach.call(document.querySelectorAll('#trackListing .disc'),function(d,i){[].forEach.call(d.querySelectorAll('.track'),function(k){o.tr.push([i+1,t(q('.trackNum',k)),t(q('.title a',k)||q('.title',k)),[].map.call(k.querySelectorAll('.composer a'),t).join(' / '),/\bpick\b/.test(k.className)?1:0])})});if(o.a&&o.t.length>o.a.length&&o.t.slice(-o.a.length)===o.a)o.t=o.t.slice(0,-o.a.length).trim();window.open('http://localhost:8800/#am='+encodeURIComponent(JSON.stringify(o)))}catch(e){alert('No he pogut llegir la pàgina: '+e)}})()`;
 const amFalta = d => { const v = String(d.clasamg ?? '').trim(); return !v || /^si[nm]$/i.test(v) || !d.estil || (d.temes || []).some(t => !t[2] && !SENSE_AUTOR.test(String(t[1] || ''))); };
+function amLinia(d){
+  // el que diu la pàgina d'AllMusic que has enviat (camp am: {u, d, t: títols}), al costat dels avisos de cançons que falten
+  const am = d.am; if(!am || !Array.isArray(am.t) || !am.t.length) return '';
+  const ks = new Set(am.t.map(x => clauDisc(x))), te = x => ks.has(clauDisc(x));
+  const quan = String(am.d || '').split('-').reverse().join('/');
+  let txt = `AllMusic (mirat el ${esc(quan)}): el disc té ${am.t.length} temes.`;
+  const f = d.falten || [], fd = d.falten_dub || [];
+  if(f.length){ const si = f.filter(te), no = f.filter(x => !te(x));
+    if(si.length) txt += ` AllMusic també té ${si.length === 1 ? 'el tema que falta' : 'els temes que falten'}: ${esc(si.join(', '))}.`;
+    if(no.length) txt += ` AllMusic no té: ${esc(no.join(', '))} (${no.length === 1 ? 'pot ser' : 'poden ser'} d'una altra edició).`; }
+  if(fd.length){ const si = fd.filter(te);
+    txt += si.length ? ` Dels no confirmats, AllMusic sí que té: ${esc(si.join(', '))}.` : ' AllMusic tampoc té els temes no confirmats: no hi falten.'; }
+  if(!f.length && !fd.length) txt += ' No hi ha cap avís de cançons que faltin.';
+  return `<div class="who2">${txt}${am.u ? ` <a href="${esc(am.u)}" target="_blank" rel="noopener">veure'l a AllMusic</a>` : ''}</div>`;
+}
 const amAvui = () => new Date().toISOString().slice(0, 10);
 async function amObre(d){
   // un cop per disc i dia: obre la cerca del disc a AllMusic al Chrome (ho fa el servidor: una pestanya oberta des d'aquí la bloquejaria el navegador)
@@ -2062,6 +2079,7 @@ async function amRep(){
   if(nc || ns) rec.temes = temes;
   if(nc) nou.push(`compositors (${nc} ${nc === 1 ? 'tema' : 'temes'})`);
   if(ns) nou.push(`${ns} ${ns === 1 ? 'tema destacat' : 'temes destacats'}`);
+  rec.am = {u: tall(o.u, 200), d: amAvui(), t: tr.map(t => t[2])};
   delete rec.am_mira; rec.am_vist = amAvui();
   try{
     await postJSON('/api/disc', {...rec, _base: d});
@@ -2069,7 +2087,7 @@ async function amRep(){
     await load();
     resDisc = {id: d.id, nou, ff: [], hora: new Date().toTimeString().slice(0, 5), am: 1};
     openSheet(d.id);
-    if(!nou.length) toast('AllMusic no hi afegeix res de nou.');
+    if(!nou.length) toast('AllMusic no hi afegeix res: ja ho tenies tot.');
   }catch{ toast('No s\'ha pogut desar.'); }
 }
 addEventListener('hashchange', () => { if(discs.length) amRep(); });

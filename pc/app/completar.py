@@ -5275,7 +5275,7 @@ def millor_edicio(meus, rel, max_prova=6):
 
 TEMES_ENCAIXA = 0.6
 FALT_VERSIO = 4         # 29/12/2026: «[No Song]», «(no audio)» de Discogs són silencis, no cançons que falten.
-FALT_VERSIO = 8     # 29/12/2026: una carpeta amb un sol disc d'una edició de diversos discos (Gun, Deluxe). Abans 7: xerrades, «Untitled 2» i temes «[Unlisted]» no compten. Abans 6: 29/12/2026: fitxes sense enllaç a MusicBrainz: el disc es busca per artista i títol
+FALT_VERSIO = 9     # 29/12/2026 14:10: pistes de vídeo d'un CD amb el mateix títol que una cançó (Mando Diao, HIM), pista 0 repetida (Whiskeytown), arxiu del mateix número amb el títol semblant (Jack Bruce, Porno For Pyros), AllMusic com a segona font. Abans 8: 29/12/2026: una carpeta amb un sol disc d'una edició de diversos discos (Gun, Deluxe). Abans 7: xerrades, «Untitled 2» i temes «[Unlisted]» no compten. Abans 6: 29/12/2026: fitxes sense enllaç a MusicBrainz: el disc es busca per artista i títol
 #FALT_VERSIO = 3         # 28/12/2026: els temes extra d'una edició ampliada que la carpeta no té no són «falten».
 # 27/12/2026: les cançons que falten es comparen amb els arxius de la carpeta, no amb la llista de la fitxa (fitxes de l'Access)
 TCOR_VERSIO = 2         # 21/11/2026: temes aparellats un a un, signes i parèntesis de Discogs, edició pels temes
@@ -5323,6 +5323,35 @@ _EXTRA = re.compile(r'\b(bonus|demo|live|en directe|en vivo|remix|mix|acoustic|a
                     r'unreleased|in[eè]dit|remaster(ed)?|mono|stereo|radio)\b', re.I)
 
 
+_POS_VIDEO = re.compile(r'^\s*(video|v[ií]deo|dvd|cd-?rom|enhanced|data|multimedia|pc|rom)(?![a-z])', re.I)
+
+
+def pistes_de_musica(temes, pos='n', tit='titol'):
+    """Treu d'una llista de temes de Discogs el que no és cap cançó del disc (29/12/2026, falsos «Falten cançons»):
+    les pistes de vídeo o multimèdia d'un CD («Video  Clean Town», Mando Diao; «Video  Pretending», HIM), que porten
+    el mateix títol que la cançó, i una pista 0 o sense posició amb el mateix títol que una altra («0  Nervous
+    Breakdown», Whiskeytown). Sense obrir res: només la posició i el títol."""
+    temes = [t for t in temes or [] if not _POS_VIDEO.match(str(t.get(pos) or ''))]
+    out = []
+    for i, t in enumerate(temes):
+        p = str(t.get(pos) or '').strip()
+        if p in ('', '0', '00') and any(k != i and comu.NT(u.get(tit)) == comu.NT(t.get(tit)) and str(u.get(pos) or '').strip() not in ('', '0', '00')
+                                        for k, u in enumerate(temes)):
+            continue
+        out.append(t)
+    return out
+
+
+def _titol_semblant(a, b):
+    """«Hokkh Blues» / «Hckhh Blues», «A Little Sadness» / «Sadness»: el mateix tema escrit diferent. Només per a
+    «Falten cançons» i només entre un arxiu i el tema de Discogs del MATEIX número de pista."""
+    x, y = comu.NT(a), comu.NT(b)
+    if not x or not y:
+        return False
+    curt, llarg = (x, y) if len(x) <= len(y) else (y, x)
+    return (len(curt) >= 5 and curt in llarg) or SequenceMatcher(None, x, y).ratio() >= 0.7
+
+
 def temes_originals(rel):
     """Els temes de l'edició original d'un disc: la llista de la versió principal de Discogs (`master`), que és la del
     disc tal com es va publicar, sense els temes extra de les reedicions (Deluxe, japonesa, ampliada...). Torna una
@@ -5333,7 +5362,7 @@ def temes_originals(rel):
         m = rel.get('master') or DG.api(f"/masters/{rel['master_id']}") or {}
     except Exception:
         return None
-    t = [x.get('title', '') for x in fonts._pistes(m.get('tracklist') or []) if NT(x.get('title'))]
+    t = [x.get('title', '') for x in pistes_de_musica(fonts._pistes(m.get('tracklist') or []), 'position', 'title') if NT(x.get('title'))]
     return t or None
 
 
@@ -5358,7 +5387,7 @@ def marca_falten(d, temes_dg, base=None):
     (`aparella_temes`: «Epistrophy» de la carpeta no val per als dos «Epistrophy» de Discogs), sense comptar el
     silenci, «Untitled» ni els vídeos, i un arxiu sense títol («10 - -.mp3») val pel tema de Discogs del seu número."""
     d['falt_rev'], d['falt_v'], d['falt_c'] = AVUI, FALT_VERSIO, d.get('carpeta')
-    seus_t = [t for t in temes_dg or [] if NT(t.get('titol')) and not tema_de_farciment(t.get('titol'))]
+    seus_t = [t for t in pistes_de_musica(temes_dg) if NT(t.get('titol')) and not tema_de_farciment(t.get('titol'))]
     seus = [t.get('titol') for t in seus_t]
     # 27/12/2026 (Monk «At Carnegie Hall»): mana el que hi ha a la carpeta (els noms dels arxius, sense obrir-los),
     # no la llista de la fitxa: les fitxes de l'Access porten la llista sencera encara que a la carpeta en faltin
@@ -5372,6 +5401,8 @@ def marca_falten(d, temes_dg, base=None):
     amb_titol = [t[1] for t in temes_f if NT(t[1])]
     sense_titol = {str(t[0]).lstrip('0') for t in temes_f if not NT(t[1]) and str(t[0]).strip()}
     meus = comu.neteja_titols_temes(amb_titol, '', d.get('titol', '')) if amb_titol else []
+    nums = [re.sub(r'^\D*', '', str(t[0])).lstrip('0') for t in temes_f if NT(t[1])]
+    un_disc = len({str(t[3]) if len(t) > 3 else '' for t in temes_f}) <= 1
     # 29/12/2026 (Gun «Taking On The World (Deluxe Edition)»: la carpeta és el disc 2, de bonus, d'una reedició de
     # 3 discos; ordre de l'Ignasi: «que quedi com marquen la majoria de les fonts»): si la carpeta porta UN disc
     # sencer d'una edició de diversos discos, es compara només amb aquell disc. Dels altres discos, només són
@@ -5445,8 +5476,8 @@ def marca_falten(d, temes_dg, base=None):
             # trossos d'una mateixa pista a Discogs («9a»/«9b» o «9.1»/«9.2»: «Hoodoo» i «Voodoo Medicine Man», Aerosmith «Pump»): si la
             # carpeta en té un, l'arxiu és la pista sencera
             pos = str(seus_t[j].get('n') or '')
-            mb_ = re.match(r'^(.*\d)(?:[a-z]|\.\d+)$', pos, re.I)
-            if mb_ and any(k != j and k in presos and re.match(re.escape(mb_.group(1)) + r'(?:[a-z]|\.\d+)$', str(seus_t[k].get('n') or ''), re.I)
+            mb_ = re.match(r'^(.*\d)(?:\.?[a-z]|\.\d+)$', pos, re.I)
+            if mb_ and any(k != j and k in presos and re.match(re.escape(mb_.group(1)) + r'(?:\.?[a-z]|\.\d+)$', str(seus_t[k].get('n') or ''), re.I)
                            for k in range(len(seus_t))):
                 continue
             # «In A Moment (Remix)» de la carpeta = «In A Moment (Toydrum Remix)» de Discogs (Stereophonics): el mateix
@@ -5458,6 +5489,27 @@ def marca_falten(d, temes_dg, base=None):
             # un arxiu sense títol («10 - -.mp3») val pel tema del seu número (la posició a Discogs o l'ordre)
             n = re.sub(r'^\D*', '', str(seus_t[j].get('n') or '')).lstrip('0')
             ordre = str(j + 1)
+            # l'ordre de la pista sencera: els trossos d'una pista («A3.a», «A3.b») compten com una
+            bases = []
+            for t_ in seus_t[:j + 1]:
+                p_ = str(t_.get('n') or '')
+                m2 = re.match(r'^(.*\d)(?:\.?[a-z]|\.\d+)$', p_, re.I)
+                b_ = m2.group(1) if m2 else p_ + '\0' + str(len(bases))
+                if not bases or bases[-1] != b_:
+                    bases.append(b_)
+            ordre_p = str(len(bases))
+            # 29/12/2026: un tros d'una pista («A3.a Sam's Sack», Jack Bruce) que surt dins del títol d'un arxiu
+            # («03 - … Medley Sam's Sack Rill's Thrills») és a la carpeta
+            if mb_ and len(comu.NT(u)) >= 5 and any(comu.NT(u) in comu.NT(m) for m in meus):
+                continue
+            # 29/12/2026: l'arxiu lliure del MATEIX número de pista amb el títol semblant és aquest tema («05 - Hokkh
+            # Blues» = B1 «Hckhh Blues», Jack Bruce; «01 - A Little Sadness» = «Sadness», Porno For Pyros)
+            if un_disc and len(nums) == len(meus):
+                i = next((i for i in lliures if nums[i] and nums[i] in (ordre_p, n if str(seus_t[j].get('n') or '').strip().isdigit() else ordre_p)
+                          and _titol_semblant(meus[i], u)), None)
+                if i is not None:
+                    lliures.remove(i)
+                    continue
             k = n if n in sense_titol else ordre if ordre in sense_titol else None
             if k:
                 sense_titol.discard(k)
@@ -5519,6 +5571,14 @@ def marca_falten(d, temes_dg, base=None):
             except Exception:
                 eds = None
                 d.pop('falt_v', None)           # MusicBrainz no ha respost: es tornarà a mirar
+        # 29/12/2026 (Ignasi: «les fonts d'AllMusic per mi són molt fiables»): si MusicBrainz no té el disc o no
+        # respon, la llista de temes de la pàgina d'AllMusic que l'Ignasi ha enviat des del seu Chrome (camp `am`)
+        # fa de segona font. El programa no consulta mai AllMusic.
+        font2 = 'MusicBrainz'
+        am_t = [t for t in ((d.get('am') or {}).get('t') or []) if isinstance(t, str)]
+        if not eds and len(am_t) >= 2 and comu.temes_coincidents(meus, am_t) >= max(2, len(meus) // 2):
+            eds, font2 = [am_t], 'AllMusic'
+            d['falt_v'] = FALT_VERSIO
         if eds:
             eds = [[t for t in e if NT(t) and not tema_de_farciment(t)] for e in eds]
             eds = [e for e in eds if e]
@@ -5531,7 +5591,7 @@ def marca_falten(d, temes_dg, base=None):
                 primera = eds[0]
                 conf = [u for u in falten if any(comu.tema_igual(u, t) for t in primera)]
                 extres, falten = extres + [u for u in falten if u not in conf], conf
-            d['falt_f2'] = 'MusicBrainz'
+            d['falt_f2'] = font2
         else:
             dubtosos, falten = falten, []
             d.pop('falt_f2', None)
@@ -5807,6 +5867,7 @@ def revisa_falten(n=150):
     if not cua:
         return 0
     resultat = {}
+    errors_f = 0
     for d in cua:
         try:
             rel = DG.release(d['discogs_release'])
@@ -5827,11 +5888,14 @@ def revisa_falten(n=150):
                     rel = None          # sense edició bona, no s'avisa de res
         except Exception as e:
             log(f'  Temes que falten: error {e!r}')
-            break
+            errors_f += 1
+            if errors_f >= 8:
+                break
+            continue
         if rel:
             x = {'temes': [list(t) for t in d.get('temes') or []], 'titol': d.get('titol'), 'carpeta': d.get('carpeta'),
                  'nas_t': d.get('nas_t'), 'nas_t0': d.get('nas_t'), 'fonts': d.get('fonts'),
-                 'artista': d.get('artista'), 'mb_rg_falt': d.get('mb_rg_falt')}
+                 'artista': d.get('artista'), 'mb_rg_falt': d.get('mb_rg_falt'), 'am': d.get('am')}
             corregits = corregeix_temes(x, rel.get('temes'))
             falten = marca_falten(x, rel.get('temes'), temes_originals(rel)) if d.get('carpeta') else []
             nova = rel if rel.get('id') != d['discogs_release'] else None
