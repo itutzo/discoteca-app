@@ -213,6 +213,8 @@ fieldset.sups input{width:auto}
       <div class="actions">
         <details class="tools"><summary class="btn">Eines</summary>
           <div class="menu">
+            <button class="btn ghost local-only" type="button" id="salutBtn">Estat de la Discoteca</button>
+            <button class="btn ghost local-only" type="button" data-run="aldia" title="Fa ara tota la feina de la tasca diària, sense límit de discos, fins que no quedi res pendent. Pot durar hores; pots continuar fent servir la Discoteca.">Posa't al dia (tot el que hi ha pendent)</button>
             <button class="btn ghost" type="button" data-run="pendents">Completa els pendents</button>
             <button class="btn ghost" type="button" data-run="tot">Completa la col·lecció (una tanda)</button>
             <button class="btn ghost" type="button" data-run="discogs">Sincronitza amb Discogs (CD i vinils)</button>
@@ -482,7 +484,7 @@ const CAMPS_COMPLET = [['any','Any'],['genere','Gènere'],['estil','Estil'],['se
 const SENSE_AUTOR = /^\W*(silence|silent( track)?|no song|no audio|empty track|untitled(\s*#?\d+)?|sense t[ií]tol|sin t[ií]tulo|hidden track|blank|data track|no title)\W*$|^\W*$/i;
 function faltaDades(d){
   const f = CAMPS_COMPLET.filter(([k]) => { const v = d[k]; return v == null || v === '' || (Array.isArray(v) && !v.length); }).map(([,l]) => l);
-  const sense = (d.temes || []).filter(t => t.length > 2 && !t[2] && !SENSE_AUTOR.test(String(t[1] || ''))).length;   // un silenci o una pista sense títol no tenen compositor
+  const sense = d.comp_cap ? 0 : (d.temes || []).filter(t => t.length > 2 && !t[2] && !SENSE_AUTOR.test(String(t[1] || ''))).length;   // un silenci o una pista sense títol no tenen compositor
   if(sense) f.push(sense === (d.temes || []).length ? 'compositors' : `compositor de ${sense} ${sense === 1 ? 'tema' : 'temes'}`);
   return f;
 }
@@ -626,18 +628,18 @@ function renderSheet(){
     ${canWrite?'<button class="btn" type="button" data-edit>Edita</button>':''}</div>
   <div class="body">
     ${resDisc && String(resDisc.id)===String(d.id) ? `<div class="notice" style="border-color:#3a7">${resDisc.nou.length ? (resDisc.am ? 'Afegit d\'AllMusic: ' : 'Afegit ara: ') + esc(resDisc.nou.join(', ')) + '.' : (resDisc.am ? 'AllMusic no hi afegeix res de nou.' : 'Ara no s\'ha trobat res de nou.')}${resDisc.ff.length ? ' No ' + (resDisc.ff.length>1?'han':'ha') + ' respost: ' + esc(resDisc.ff.join(', ')) + ' (' + esc(resDisc.hora) + '); el programa ho tornarà a provar sol, no cal que hi tornis.' : (resDisc.am ? '' : resDisc.obert ? ' T\'he obert el disc a AllMusic: entra a la seva pàgina i prem «Envia a la Discoteca».' : faltaDades(d).length ? ' Totes les fonts han respost i no tenen el que falta: es pot omplir amb «Edita».' : ' El disc és complet.')}</div>` : ''}
-    ${d.revisar?'<div class="notice">Completat automàticament: revisa-ho quan puguis. Si tot és correcte, prem «Edita» i «Desa» i aquest avís marxa.</div>':''}
+    ${d.comp_cap && (d.temes||[]).some(t => t.length > 2 && !t[2] && !SENSE_AUTOR.test(String(t[1]||''))) ? `<div class="who2">Compositors: cap font en té dels temes que falten (mirat el ${esc(String(d.comp_cap).split('-').reverse().join('/'))}); es poden escriure amb «Edita».</div>` : ''}
     ${d.estat==='pendent'?'<div class="notice">Pendent de completar: el procés automàtic hi afegirà les dades que falten.</div>':''}
-    ${(()=>{ const f = faltaDades(d); if(!f.length) return ''; const ff = (d.font_fallada||[]).join(', '); const quan = d.fall_proper ? `el ${esc(d.fall_proper.split('-').reverse().join('/'))}` : 'a la tasca diària (14:30)'; return ff ? `<div class="notice">Hi falta: ${esc(f.join(', '))}. L'última vegada no ${(d.font_fallada||[]).length>1?'han':'ha'} respost: ${esc(ff)}. El programa ho tornarà a provar sol ${quan}.</div>` : !d.proc ? `<div class="notice">Hi falta: ${esc(f.join(', '))}. Encara no s'ha repassat; es farà sol.</div>` : `<div class="notice">Hi falta: ${esc(f.join(', '))}. Les fonts han respost i no ho tenen; es pot omplir a mà amb «Edita».</div>`; })()}
+    ${(()=>{ const f = faltaDades(d); if(!f.length) return ''; const ff = (d.font_fallada||[]).join(', '); const quan = d.fall_proper ? `el ${esc(d.fall_proper.split('-').reverse().join('/'))}` : 'a la tasca diària (14:30)'; return ff ? `<div class="who2">Hi falta: ${esc(f.join(', '))}. L'última vegada no ${(d.font_fallada||[]).length>1?'han':'ha'} respost: ${esc(ff)}. El programa ho tornarà a provar sol ${quan}.</div>` : !d.proc ? `<div class="who2">Hi falta: ${esc(f.join(', '))}. Encara no s'ha repassat; es farà sol.</div>` : `<div class="notice">Hi falta: ${esc(f.join(', '))}. Les fonts han respost i no ho tenen; es pot omplir a mà amb «Edita».</div>`; })()}
     ${anyDiferent(d)?`<div class="notice">L'any de la fitxa (${esc(String(d.any).slice(0,4))}) no és el de l'original (${esc(anyOriginal(d))}, segons ${d.any_ok?'les fonts':d.versio?.orig?'Discogs':'el nom de la carpeta'}). ${d.any_dub?`Les fonts no coincideixen (${esc(Object.entries(d.any_dub).map(([k,v])=>k+' '+v).join(', '))}): el programa no el canvia sol; si cal, corregeix-lo amb «Edita».`:d.any_ok?'L\'has canviat a mà: es queda el teu.':'El programa el corregirà sol (la fitxa i la carpeta del NAS) quan el comprovi amb Discogs i MusicBrainz.'}</div>`:''}
-    ${d.any_abans!=null&&String(d.any_abans)!==String(d.any||'')&&!anyDiferent(d)?`<div class="notice">Any corregit sol: abans ${esc(String(d.any_abans||'(buit)'))}, ara el de l'original${d.any_fonts?' ('+esc(Object.entries(d.any_fonts).map(([k,v])=>k+' '+v).join(', '))+')':''}.</div>`:''}
+    ${d.any_abans!=null&&String(d.any_abans)!==String(d.any||'')&&!anyDiferent(d)?`<div class="who2">Any corregit sol: abans ${esc(String(d.any_abans||'(buit)'))}, ara el de l'original${d.any_fonts?' ('+esc(Object.entries(d.any_fonts).map(([k,v])=>k+' '+v).join(', '))+')':''}.</div>`:''}
     ${d.falten?.length?`<div class="notice">A la carpeta hi falten ${d.falten.length} ${d.falten.length===1?'tema':'temes'} respecte al disc de Discogs${d.falt_f2?' (confirmat amb '+esc(d.falt_f2)+')':''}: ${esc(d.falten.join(', '))}.</div>`:''}
     ${d.falten_dub?.length?`<div class="who2">Discogs té ${d.falten_dub.length} ${d.falten_dub.length===1?'tema':'temes'} més que la teva carpeta, però no s'ha pogut confirmar amb una segona font (pot ser una altra edició; no compta com a cançons que falten): ${esc(d.falten_dub.join(', '))}.</div>`:''}
     ${d.nova_dif?.c?`<div class="notice">Tens una altra carpeta d'aquest disc, «${esc(d.nova_dif.c)}», amb ${d.nova_dif.nn} temes (aquesta en té ${d.nova_dif.nv}). No s'ha mogut res ni es barregen: ${esc(d.nova_dif.motiu||'')}. Quan n'esborris una, l'altra es queda sola.</div>`:''}
     ${d.falten_altra?.t?.length?`<div class="who2">${d.falten_altra.t.length} ${d.falten_altra.t.length===1?'tema':'temes'} d'aquesta edició no són a aquesta carpeta però els tens a «${esc(d.falten_altra.c)}» (no compten com a cançons que falten).</div>`:''}
     ${d.disc_ed?`<div class="who2">Aquesta carpeta és el disc ${d.disc_ed.n} dels ${d.disc_ed.de} de l'edició que tens (cada disc, a la seva carpeta; no es barregen).</div>`:''}
     ${d.extres_ed?.length?`<div class="who2">${d.disc_ed?'Als altres discos de l\'edició hi ha':'Hi ha una edició ampliada amb'} ${d.extres_ed.length} ${d.extres_ed.length===1?'tema extra':'temes extra'} que no tens (no compten com a cançons que falten): ${esc(d.extres_ed.join(', '))}.</div>`:''}
-    ${d.auto?.length?`<div class="notice">Dades omplertes automàticament, per revisar: ${esc(d.auto.map(k=>LABELS[k]||k).join(', '))}.</div>`:''}
+    ${d.auto?.length?`<details class="who2" style="margin:6px 0"><summary style="cursor:pointer">Dades posades pel programa</summary>${esc(d.auto.map(k=>LABELS[k]||k).join(', '))}.</details>`:''}
     ${d.titol_abans&&d.titol_abans!==d.titol?`<div class="notice">Títol corregit automàticament (era «${esc(d.titol_abans)}»): Discogs té aquest disc amb els mateixos temes i un títol gairebé igual.</div>`:''}
     <div class="hero">${sleeveHTML(d,true)}
       <div style="min-width:0">
@@ -1976,12 +1978,40 @@ document.addEventListener('click', async e => {
     render(); renderSheet(); toast(d.am_mira ? 'Afegit a la llista d\'AllMusic' : 'Tret de la llista');
   }catch{ b.disabled = false; toast('No s\'ha pogut desar.'); }
 });
+/* ---------- Estat de la Discoteca (29/12/2026): d'un cop d'ull, si tot va bé ---------- */
+async function obreSalut(){
+  const sh = $('#sheet'); current = null; editing = false; recsOpen = false; descOpen = false;
+  sh.hidden = false; $('#scrim').hidden = false; document.body.style.overflow = 'hidden';
+  sh.innerHTML = '<div class="bar"><button class="btn ghost" type="button" data-close>← Tanca</button></div><div class="body"><h2 class="brand">Estat de la Discoteca</h2><p>Mirant…</p></div>';
+  let s; try{ s = await api('/api/salut'); }catch{ sh.querySelector('.body').innerHTML = '<h2 class="brand">Estat de la Discoteca</h2><p>No s\'ha pogut llegir l\'estat.</p>'; return; }
+  const quan = t => { if(!t) return ''; const d = new Date(t), avui = new Date(), h = String(t).slice(11, 16); return (d.toDateString() === avui.toDateString() ? 'avui' : String(t).slice(8, 10) + '/' + String(t).slice(5, 7)) + ' a les ' + h; };
+  const fila = (ok, text, detall) => `<li style="margin:6px 0;list-style:none"><b style="color:${ok === true ? '#3a7' : ok === false ? '#c33' : '#c80'}">${ok === true ? '✓' : ok === false ? '✕' : '•'}</b> ${text}${detall ? `<div class="who2" style="margin-left:18px">${detall}</div>` : ''}</li>`;
+  const F = s.feines || {}, nit = [F.nit, F.aldia].filter(Boolean).sort((a, b) => String(b.fi).localeCompare(String(a.fi)))[0];
+  const horesNit = nit ? (Date.now() - new Date(nit.fi)) / 3600000 : null;
+  const L = [];
+  L.push(fila(s.nas === true ? true : s.nas === false ? false : null, s.nas === true ? 'El NAS i el Synology Drive estan connectats.' : 'Sense connexió amb el NAS: no es canvia cap nom de carpeta ni d\'arxiu fins que torni.', s.nas ? '' : esc(s.nas_motiu || '')));
+  L.push(fila(nit ? (nit.error ? false : horesNit < 30 ? true : null) : null, nit ? `Última tasca diària: ${quan(nit.fi)} (${nit.min} min${nit.fets != null ? `, ${nit.fets} discos amb dades noves` : ''}).` : 'La tasca diària encara no ha deixat cap apunt (es veurà després de la propera, a les 14:30).', nit ? esc(nit.error || nit.resum || '') + (horesNit >= 30 && !nit.error ? ' Fa més d\'un dia: el PC devia estar apagat a les 14:30.' : '') : ''));
+  L.push(fila(s.feina ? null : true, s.feina ? `Ara està treballant («${esc(s.feina)}»).` : 'Ara no hi ha cap feina en marxa.'));
+  L.push(fila(s.pendents ? null : true, s.pendents ? `${s.pendents} discos pendents de completar.` : 'Cap disc pendent de completar.', s.pendents ? 'Es fan sols a la tasca diària, o ara amb «Posa\'t al dia».' : ''));
+  L.push(fila(s.sense_font ? null : true, s.sense_font ? `${s.sense_font} discos esperen una font que no va respondre.` : 'Cap disc esperant una font.', s.sense_font ? 'Es tornen a provar sols.' : ''));
+  if(s.mb_pausa) L.push(fila(null, `MusicBrainz no respon ara mateix (pausa de ${s.mb_pausa} s).`));
+  L.push(fila(s.falten ? null : true, s.falten ? `${s.falten} discos amb cançons que falten.` : 'Cap disc amb cançons que falten.', s.falten ? 'Botó «Falten cançons».' : ''));
+  if(s.nova_dif) L.push(fila(null, `${s.nova_dif} discos amb dues carpetes diferents: has de decidir quina es queda.`, 'La fitxa de cada un ho explica.'));
+  L.push(fila(s.informe_n ? null : true, s.informe_n ? `${s.informe_n} línies a l'informe del format del NAS.` : 'Totes les carpetes i arxius del NAS tenen el format.', (s.informe || []).map(esc).join('<br>')));
+  L.push(fila(s.avisos_n ? null : true, s.avisos_n ? `${s.avisos_n} avisos o errors al registre de les últimes 24 hores.` : 'Cap avís ni error al registre de les últimes 24 hores.', (s.avisos || []).map(esc).join('<br>')));
+  const altres = Object.entries(F).filter(([k]) => !['nit', 'aldia'].includes(k)).sort((a, b) => String(b[1].fi).localeCompare(String(a[1].fi))).slice(0, 6);
+  sh.innerHTML = `<div class="bar"><button class="btn ghost" type="button" data-close>← Tanca</button></div>
+  <div class="body"><h2 class="brand" style="margin-bottom:12px">Estat de la Discoteca</h2><ul style="padding:0;margin:0">${L.join('')}</ul>
+  ${altres.length ? `<p class="who2" style="margin-top:14px">Últimes feines: ${altres.map(([k, v]) => `${esc(k)} ${quan(v.fi)} (${v.min} min)`).join(' · ')}</p>` : ''}
+  <p style="margin-top:14px"><button class="btn" type="button" id="salutTorna">Torna-ho a mirar</button></p></div>`;
+}
+document.addEventListener('click', e => { if(e.target.closest('#salutBtn, #salutTorna')){ const dt = e.target.closest('details'); if(dt) dt.open = false; obreSalut(); } });
 /* ---------- AllMusic des del teu Chrome (29/12/2026) ----------
    El programa no consulta mai AllMusic. Després de «Completa aquest disc», si encara hi falten dades, s'obre el disc
    a AllMusic en una pestanya del Chrome; l'adreça d'interès «Envia a la Discoteca» llegeix la pàgina que tens oberta
    i torna aquí amb les dades (#am=…), que només omplen camps buits. */
 const AM_ENVIA = String.raw`(function(){try{var q=function(s,e){return (e||document).querySelector(s)},t=function(e){return e?(e.innerText||e.textContent||'').replace(/\s+/g,' ').trim():''};if(!/(^|\.)allmusic\.com$/.test(location.hostname)||!q('#trackListing,.allmusicRating,#albumTitle')){alert("Obre primer la pàgina d'un disc a AllMusic.");return}var h=q('#albumTitle'),r=q('.allmusicRating'),m=r&&/ratingAllmusic(\d+)/.exec(r.className),o={v:1,u:location.href.split(/[?#]/)[0],t:(h?(h.innerText||'').trim().split('\n')[0]:'').trim(),a:t(q('#albumArtists')),n:m?+m[1]:0,e:[].map.call(document.querySelectorAll('.styles a'),t),tr:[]};[].forEach.call(document.querySelectorAll('#trackListing .disc'),function(d,i){[].forEach.call(d.querySelectorAll('.track'),function(k){o.tr.push([i+1,t(q('.trackNum',k)),t(q('.title a',k)||q('.title',k)),[].map.call(k.querySelectorAll('.composer a'),t).join(' / '),/\bpick\b/.test(k.className)?1:0])})});if(o.a&&o.t.length>o.a.length&&o.t.slice(-o.a.length)===o.a)o.t=o.t.slice(0,-o.a.length).trim();window.open('http://localhost:8800/#am='+encodeURIComponent(JSON.stringify(o)))}catch(e){alert('No he pogut llegir la pàgina: '+e)}})()`;
-const amFalta = d => { const v = String(d.clasamg ?? '').trim(); return !v || v === 'sin' || !d.estil || (d.temes || []).some(t => !t[2] && !SENSE_AUTOR.test(String(t[1] || ''))); };
+const amFalta = d => { const v = String(d.clasamg ?? '').trim(); return !v || /^si[nm]$/i.test(v) || !d.estil || (d.temes || []).some(t => !t[2] && !SENSE_AUTOR.test(String(t[1] || ''))); };
 const amAvui = () => new Date().toISOString().slice(0, 10);
 async function amObre(d){
   // un cop per disc i dia: obre la cerca del disc a AllMusic al Chrome (ho fa el servidor: una pestanya oberta des d'aquí la bloquejaria el navegador)
@@ -2017,7 +2047,7 @@ async function amRep(){
   if(temes.length && tr.length && parella.size < Math.min(temes.length, tr.length) / 2){ toast('Els temes d\'AllMusic no són els d\'aquesta fitxa: no he canviat res.'); openSheet(d.id); return; }
   const rec = {...d}, nou = [];
   const v = String(d.clasamg ?? '').trim(), n = parseInt(o.n);
-  if((!v || v === 'sin') && n >= 1 && n <= 9){ rec.clasamg = String((n + 1) / 2); nou.push('nota d\'AllMusic ' + rec.clasamg); }
+  if((!v || /^si[nm]$/i.test(v)) && n >= 1 && n <= 9){ rec.clasamg = String((n + 1) / 2); nou.push('nota d\'AllMusic ' + rec.clasamg); }
   if(!d.estil && Array.isArray(o.e) && o.e.length){
     const meus = new Map(); for(const x of discs) if(x.estil) meus.set(kEstil(x.estil), x.estil);
     const es = o.e.map(x => tall(x, 60)).filter(Boolean), bo = es.map(x => meus.get(kEstil(x))).find(Boolean) || es[0];

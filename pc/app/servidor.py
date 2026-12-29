@@ -188,6 +188,8 @@ class Handler(BaseHTTPRequestHandler):
             st['propi'] = bool(proces['p'] and proces['p'].poll() is None)      # llançat des d'aquesta pàgina
             st['en_marxa'] = st['propi'] or bool(comu.feina_en_marxa())        # o la tasca diària (29/12/2026)
             return self._json(st)
+        if p == '/api/salut':
+            return self._json(salut())
         if p == '/api/plex/reproductors':
             try:
                 import plex
@@ -348,6 +350,50 @@ class Handler(BaseHTTPRequestHandler):
             log(f'Error al servidor: {e!r}')
             return self._json({'ok': False, 'motiu': str(e)}, 500)
         self.send_error(404)
+
+
+def salut():
+    """Panell «Estat de la Discoteca» (29/12/2026): d'un cop d'ull, si tot va bé. Només llegeix: res d'internet."""
+    out = {'ara': time.strftime('%Y-%m-%dT%H:%M:%S')}
+    try:
+        ok = comu.nas_connectat()
+        out['nas'] = bool(ok)
+        out['nas_motiu'] = '' if ok else (comu._nas.get('motiu') or '')
+    except Exception as e:
+        out['nas'], out['nas_motiu'] = None, repr(e)
+    out['feina'] = comu.feina_en_marxa() or ''
+    try:
+        out['mb_pausa'] = int(comu.mb_caigut() or 0)
+    except Exception:
+        out['mb_pausa'] = 0
+    out['feines'] = llegeix('salut.json', {})
+    try:
+        discs = llegeix('discs.json', [])
+        out['discs'] = len(discs)
+        out['pendents'] = sum(1 for d in discs if d.get('estat') == 'pendent')
+        out['sense_font'] = sum(1 for d in discs if d.get('font_fallada'))
+        out['falten'] = sum(1 for d in discs if d.get('falten'))
+        out['nova_dif'] = sum(1 for d in discs if d.get('nova_dif'))
+    except Exception as e:
+        out['error_dades'] = repr(e)
+    # avisos i errors del registre de les últimes 24 hores (els 8 últims) i línies de l'informe del format del NAS
+    try:
+        with open(comu.REGISTRE, 'rb') as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 400000))
+            linies = f.read().decode('utf-8', 'replace').splitlines()[1:]
+        des = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time() - 86400))
+        av = [l for l in linies if l[:19] >= des and re.search(r'AVÍS|ERROR|error ', l)]
+        out['avisos_n'], out['avisos'] = len(av), av[-8:]
+    except OSError:
+        out['avisos_n'], out['avisos'] = 0, []
+    try:
+        with open(os.path.join(comu.DADES, 'format_nas_informe.txt'), encoding='utf-8') as f:
+            inf = [l.strip() for l in f if l.strip()]
+        out['informe_n'], out['informe'] = len(inf), inf[:12]
+    except OSError:
+        out['informe_n'], out['informe'] = 0, []
+    return out
 
 
 class Servidor(ThreadingHTTPServer):
