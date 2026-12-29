@@ -2023,7 +2023,8 @@ def falten_en_altra_carpeta(discs, mtimes):
             per_art.setdefault(str(d['artista']), []).append(d)
     canvi = 0
     for d in discs:
-        if not d.get('falten'):
+        clau = 'falten' if d.get('falten') else 'falten_dub'       # també els no confirmats (MusicBrainz no responia)
+        if not d.get(clau):
             if d.get('falten_altra') and d.get('falt_c') != d.get('carpeta'):
                 d.pop('falten_altra', None)
                 canvi += 1
@@ -2034,13 +2035,14 @@ def falten_en_altra_carpeta(discs, mtimes):
             if x is d or len(nt) < 3 or len(ntx) < 3 or not (nt in ntx or ntx in nt):
                 continue
             tx = [t[1] for t in x.get('temes') or [] if len(t) > 1 and NT(t[1])]
-            hi_son = [u for u in d['falten'] if any(comu.tema_igual(u, t) for t in tx)]
-            if len(hi_son) >= 2 or (hi_son and len(hi_son) == len(d['falten'])):
-                d['falten'] = [u for u in d['falten'] if u not in hi_son]
+            hi_son = [u for u in d[clau] if any(comu.tema_igual(u, t) for t in tx)]
+            if len(hi_son) >= 2 or (hi_son and len(hi_son) == len(d[clau])):
+                d[clau] = [u for u in d[clau] if u not in hi_son]
                 d['falten_altra'] = {'c': x['carpeta'], 't': hi_son}
-                if not d['falten']:
-                    d.pop('falten', None)
-                    d.pop('falt_f2', None)
+                if not d[clau]:
+                    d.pop(clau, None)
+                    if clau == 'falten':
+                        d.pop('falt_f2', None)
                 canvi += 1
                 break
     return canvi
@@ -5158,7 +5160,7 @@ def millor_edicio(meus, rel, max_prova=6):
 
 TEMES_ENCAIXA = 0.6
 FALT_VERSIO = 4         # 29/12/2026: «[No Song]», «(no audio)» de Discogs són silencis, no cançons que falten.
-FALT_VERSIO = 7     # 29/12/2026: xerrades, «Untitled 2» i temes «[Unlisted]» no compten. Abans 6: 29/12/2026: fitxes sense enllaç a MusicBrainz: el disc es busca per artista i títol
+FALT_VERSIO = 8     # 29/12/2026: una carpeta amb un sol disc d'una edició de diversos discos (Gun, Deluxe). Abans 7: xerrades, «Untitled 2» i temes «[Unlisted]» no compten. Abans 6: 29/12/2026: fitxes sense enllaç a MusicBrainz: el disc es busca per artista i títol
 #FALT_VERSIO = 3         # 28/12/2026: els temes extra d'una edició ampliada que la carpeta no té no són «falten».
 # 27/12/2026: les cançons que falten es comparen amb els arxius de la carpeta, no amb la llista de la fitxa (fitxes de l'Access)
 TCOR_VERSIO = 2         # 21/11/2026: temes aparellats un a un, signes i parèntesis de Discogs, edició pels temes
@@ -5255,6 +5257,45 @@ def marca_falten(d, temes_dg, base=None):
     amb_titol = [t[1] for t in temes_f if NT(t[1])]
     sense_titol = {str(t[0]).lstrip('0') for t in temes_f if not NT(t[1]) and str(t[0]).strip()}
     meus = comu.neteja_titols_temes(amb_titol, '', d.get('titol', '')) if amb_titol else []
+    # 29/12/2026 (Gun «Taking On The World (Deluxe Edition)»: la carpeta és el disc 2, de bonus, d'una reedició de
+    # 3 discos; ordre de l'Ignasi: «que quedi com marquen la majoria de les fonts»): si la carpeta porta UN disc
+    # sencer d'una edició de diversos discos, es compara només amb aquell disc. Dels altres discos, només són
+    # «cançons que falten» els temes del disc original (versió principal) que la carpeta no té; la resta són extres
+    # de l'edició (informació). Sense versió principal no se sap què és l'original i no s'aplica.
+    altres_orig, altres_extra = [], []
+    d.pop('disc_ed', None)
+    per_disc = {}
+    for t in seus_t:
+        m_ = re.match(r'^\s*(?:cd|disc|lp)?\s*(\d+)\s*-\s*\d+', str(t.get('n') or ''), re.I)
+        per_disc.setdefault(int(m_.group(1)) if m_ else 0, []).append(t)
+    if base and meus and len(meus) >= 3 and len(per_disc) >= 2 and 0 not in per_disc:
+        bons = [k for k, ts in per_disc.items()
+                if len(comu.aparella_temes(meus, [t.get('titol') for t in ts])) >= max(3, 0.8 * len(meus))
+                and len(meus) >= 0.8 * len(ts) and len(meus) <= len(ts) + 1]
+        if len(bons) > 1 and len({frozenset(comu.NT(t.get('titol')) for t in per_disc[k]) for k in bons}) == 1:
+            bons = bons[:1]         # discos amb els mateixos temes (CD i DVD, estèreo i mono): qualsevol val
+        if len(bons) == 1:
+            k = bons[0]
+            # cada tema del disc original compta un sol cop (el disc 3 en directe repeteix els títols del disc 1), i
+            # no compta el que ja és al disc de la carpeta (dos discos amb els mateixos temes: CD i DVD)
+            propis = {comu.NT(m) for m in meus} | {comu.NT(t.get('titol')) for t in per_disc[k]}
+            cal = {}
+            for b in base:
+                if comu.NT(b) not in propis:
+                    cal[comu.NT(b)] = cal.get(comu.NT(b), 0) + 1
+            for kk in sorted(per_disc):
+                for t in per_disc[kk] if kk != k else []:
+                    u = t.get('titol')
+                    if comu.NT(u) in propis:
+                        continue
+                    if cal.get(comu.NT(u)):
+                        cal[comu.NT(u)] -= 1
+                        altres_orig.append(u)
+                    else:
+                        altres_extra.append(u)
+            seus_t = per_disc[k]
+            seus = [t.get('titol') for t in seus_t]
+            d['disc_ed'] = {'n': k, 'de': len(per_disc)}
     falten = []
     if meus and len(temes_f) < len(seus):
         # primer els parèntesis equivalents («In A Moment (Remix)» = «(Toydrum Remix)»), abans que l'aparellament
@@ -5340,6 +5381,7 @@ def marca_falten(d, temes_dg, base=None):
     # alguna edició oficial, no hi falta res (els temes de més de Discogs són d'una altra edició); si no, només
     # falten els temes que també són a la primera edició de MusicBrainz. Sense segona font (el disc no és a
     # MusicBrainz o no respon), l'avís queda a part, sense confirmar (`falten_dub`), i no surt a «Falten cançons».
+    falten, extres = falten + altres_orig, extres + altres_extra
     dubtosos = []
     if falten:
         m_rg = re.search(r'release-group/([0-9a-f-]{36})', str((d.get('fonts') or {}).get('MusicBrainz') or ''))
@@ -5682,13 +5724,13 @@ def revisa_falten(n=150):
                 x['fmt_pend'] = 1
                 desa_ordre_dg(x, rel.get('temes'))
             resultat[d['id']] = (falten, x.get('falt_rev'), x if corregits else None, nova, x.get('extres_ed'),
-                                 x.get('falten_dub'), x.get('falt_f2'), x.get('falt_v'), x.get('ordre_dg'), x.get('mb_rg_falt'))
+                                 x.get('falten_dub'), x.get('falt_f2'), x.get('falt_v'), x.get('ordre_dg'), x.get('mb_rg_falt'), x.get('disc_ed'))
     with comu.BLOC:
         discs = llegeix('discs.json', [])
         n_falten = 0
         for d in discs:
             if d.get('id') in resultat:
-                falten, data, x, nova, extres, dubtosos, f2, fv, ordre, rg_f = resultat[d['id']]
+                falten, data, x, nova, extres, dubtosos, f2, fv, ordre, rg_f, disc_ed = resultat[d['id']]
                 if rg_f:
                     d['mb_rg_falt'] = rg_f
                 if d.get('fmt_pend'):
@@ -5725,7 +5767,12 @@ def revisa_falten(n=150):
                 d['falt_c'] = d.get('carpeta')
                 if not fv:
                     d.pop('falt_v', None)       # MusicBrainz no ha respost: es tornarà a mirar
-                for k, v in (('falten_dub', dubtosos), ('falt_f2', f2)):
+                    if d.get('falten'):
+                        # 29/12/2026: un avís ja confirmat no passa a «no confirmat» perquè MusicBrainz no respon
+                        # aquesta nit (el botó «Falten cançons» es buidava): es queda com estava
+                        n_falten += 1
+                        continue
+                for k, v in (('falten_dub', dubtosos), ('falt_f2', f2), ('disc_ed', disc_ed)):
                     if v:
                         d[k] = v
                     else:

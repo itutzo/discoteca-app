@@ -92,5 +92,47 @@ PER_NOM[('Monk', 'Disc')] = OSError('caigut')
 d = {'carpeta': 'c8', 'titol': 'Disc', '_art': 'Monk', 'fonts': {'Discogs': 'x'}}
 f = C.marca_falten(d, dg(T))
 comprova(not f and d.get('falten_dub') == T[7:] and not d.get('falt_v'), 'cerca a MusicBrainz sense resposta: queda a part i es torna a mirar')
+# Gun «Taking On The World (Deluxe Edition)»: la carpeta és el disc 2 (bonus) d'una edició de 3 discos
+B2 = ['Prime Time', 'Dance', 'When You Love Somebody', 'Coming Home', 'Better Days (Live)', 'Back To Where We Started',
+      'Where Do We Go?', "Don't Believe A Word", 'Better Days (12" Version)', 'Shame On You (Extended Remix)', 'Money (Extended Remix)']
+B3 = ['Alpha Song', 'Live Two', 'Coming Home', 'Live Four', 'Live Five', 'Live Six', 'Live Seven', 'Live Eight', 'Live Nine', 'Live Ten', 'Coming Home', 'Live Twelve']
+DLX = [{'n': f'{c}-{i + 1:02d}', 'titol': t} for c, ts in ((1, T), (2, B2), (3, B3)) for i, t in enumerate(ts)]
+CARPETA['gun2'] = B2[:9] + ['Shame On You (Remixed By Andy Taylor)', 'Money (Estended Version)']
+MB[k(7)] = [T, T + B2 + B3]
+d = {'carpeta': 'gun2', 'titol': 'Taking On The World (Deluxe Edition)', 'fonts': rg(7)}
+f = C.marca_falten(d, DLX, T)
+comprova(d.get('disc_ed') == {'n': 2, 'de': 3}, 'disc 2 de 3: reconegut com un disc sencer de l\'edició')
+comprova(sorted(f) == sorted(T) and not d.get('falten_dub'), 'disc 2 de 3: només «falten» els temes del disc original (CD1), confirmats')
+comprova('Coming Home' not in f and len(d.get('extres_ed') or []) == 10 and 'Alpha Song' in d['extres_ed'], 'disc 2 de 3: el disc 3 en directe és informació, i «Coming Home» no falta')
+x = {'id': 'g1', 'artista': 1, 'titol': 'Taking On The World', 'carpeta': 'gun1', 'temes': [[str(i + 1), t, '', '', 0, 0] for i, t in enumerate(T)]}
+d.update(id='g2', artista=1)
+C.falten_en_altra_carpeta([x, d], {'gun1': 1, 'gun2': 1})
+comprova(not d.get('falten') and len((d.get('falten_altra') or {}).get('t') or []) == 10, 'disc 2 de 3: el disc original és a la carpeta del costat: no falta res')
+# la carpeta del disc original enllaçada a la Deluxe: és el disc 1 i no hi falta res
+CARPETA['gun1'] = T
+d = {'carpeta': 'gun1', 'titol': 'Taking On The World', 'fonts': rg(7)}
+f = C.marca_falten(d, DLX, T)
+comprova(not f and not d.get('falten_dub') and d.get('disc_ed') == {'n': 1, 'de': 3}, 'disc 1 de 3 (el disc original): no hi falta res')
+# un disc doble de debò amb només el primer disc: sí que falten els del segon
+DD = [{'n': f'{c}-{i + 1:02d}', 'titol': t} for c, ts in ((1, T), (2, B2)) for i, t in enumerate(ts)]
+MB[k(8)] = [T + B2]
+d = {'carpeta': 'gun1', 'titol': 'Doble', 'fonts': rg(8)}
+f = C.marca_falten(d, DD, T + B2)
+comprova(len(f) == 11, 'disc doble original amb només el disc 1: falten els 11 del disc 2')
+
+# MusicBrainz en pausa: el disc 3 mai és «no confirmat», i el disc 1 (a la carpeta del costat) tampoc hi queda
+MB[k(7)] = 'caigut'
+d = {'id': 'g2', 'artista': 1, 'carpeta': 'gun2', 'titol': 'Taking On The World (Deluxe Edition)', 'fonts': rg(7)}
+f = C.marca_falten(d, DLX, T)
+comprova(not f and len(d.get('falten_dub') or []) == 10 and len(d.get('extres_ed') or []) == 10, 'disc 2 de 3 sense MusicBrainz: el disc 3 és informació; el disc 1, no confirmat')
+C.falten_en_altra_carpeta([x, d], {'gun1': 1, 'gun2': 1})
+comprova(not d.get('falten_dub') and len((d.get('falten_altra') or {}).get('t') or []) == 10, 'disc 2 de 3 sense MusicBrainz: el disc 1 és a la carpeta del costat, no queda cap avís')
+# dos discos amb els mateixos temes (CD + DVD): no falta res
+CD2V = [{'n': f'{c}-{i + 1:02d}', 'titol': t} for c in (1, 2) for i, t in enumerate(T)]
+MB[k(9)] = 'caigut'
+d = {'carpeta': 'gun1', 'titol': 'Igual', 'fonts': rg(9)}
+f = C.marca_falten(d, CD2V, T)
+comprova(not f and not d.get('falten_dub') and not d.get('extres_ed'), 'edició amb dos discos iguals (CD i DVD): no hi falta res')
+
 print('\n' + ('TOT OK' if not mal else f'{mal} MAL'))
 sys.exit(1 if mal else 0)
