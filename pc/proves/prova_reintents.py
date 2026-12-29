@@ -32,7 +32,7 @@ def dg_fals(art, titol, *a, **k):
             'credits': [('Jon Harvey', 'Vocals, Bass')]}
 
 
-def mb_fals(art, titol):
+def mb_fals(art, titol, **k):
     if titol == 'Sense MB':
         return None                      # MusicBrainz no el té: no és cap error
     if estat['mb_cau'] > 0:
@@ -108,22 +108,44 @@ estat.update(mb_cau=10 ** 6, cv_cau=0)
 C.tanda('pendents', 300)
 d1 = disc('nas1')
 comprova(d1.get('font_fallada') == ['MusicBrainz'] and d1.get('reintenta'), 'MusicBrainz caigut: marcat per tornar-hi a la passada següent')
-comprova(d1.get('fall_n') == 2, 'MusicBrainz caigut: dos intents en aquesta tanda (normal + segona passada)')
+comprova(d1.get('fall_n') == 1, 'MusicBrainz caigut: un sol intent per dia (la segona passada no en gasta cap més)')
 for _ in range(3):
     C.tanda('pendents', 300)
 d1 = disc('nas1')
-comprova(not d1.get('reintenta') and not d1.get('fall_n') and d1.get('font_fallada'), f'després de {C.REINTENTS_FONT} intents es deixa de repetir')
+comprova(d1.get('fall_n') == 1 and d1.get('reintenta'), 'tres passades més el mateix dia: continua sent un intent')
+C.tanda('disc', 1, 'nas1')
+comprova(disc('nas1').get('fall_n') == 1, '«Completa aquest disc» no gasta intents')
+# dies següents: després de REINTENTS_FONT dies sense resposta ja no es prova cada dia, però sí cada setmana
+def canvia(**camps):
+    dd = comu.llegeix('discs.json', [])
+    for d in dd:
+        if d['id'] == 'nas1':
+            d.update(camps)
+    comu.desa('discs.json', dd)
+for i in range(C.REINTENTS_FONT):
+    canvia(fall_d='un altre dia')
+    C.tanda('pendents', 300)
+d1 = disc('nas1')
+comprova(not d1.get('reintenta') and d1.get('font_fallada') and d1.get('fall_proper', '') > C.AVUI,
+         f'després de {C.REINTENTS_FONT} dies ja no es repeteix cada dia: data de la propera prova')
+canvia(fall_d='un altre dia')
+C.tanda('pendents', 300)
+comprova(disc('nas1').get('fall_d') == 'un altre dia', 'abans de la data no es torna a provar')
+canvia(fall_proper=C.AVUI)
+C.tanda('pendents', 300)
+d1 = disc('nas1')
+comprova(d1.get('fall_d') == C.AVUI and d1.get('fall_proper', '') > C.AVUI, 'arribada la data es torna a provar sol (cada setmana), no queda aparcat 90 dies')
 pend = [d for d in comu.llegeix('discs.json', []) if d.get('reintenta')]
-comprova(not pend, 'cap disc es repeteix per sempre')
+comprova(not pend, 'cap disc es repeteix cada dia per sempre')
 estat.update(mb_cau=0)
 C.tanda('disc', 1, 'nas1')
 d1 = disc('nas1')
-comprova('MusicBrainz' in d1.get('fonts', {}) and not d1.get('font_fallada') and not d1.get('fall_n'),
+comprova('MusicBrainz' in d1.get('fonts', {}) and not d1.get('font_fallada') and not d1.get('fall_n') and not d1.get('fall_proper'),
          '«Completa aquest disc» quan MusicBrainz torna: tot net')
 
 # 2b. MusicBrainz en pausa (ha dit 503 fa poc, des d'aquest procés o un altre): no s'hi pregunta, no gasta intents i
 #     la segona passada no s'hi espera 5 minuts ni repeteix els discos (07/12/2026, agilitat)
-def mb_pausa(art, titol):
+def mb_pausa(art, titol, **k):
     raise fonts.MBEnPausa()
 for d in discs:
     d.update(estat='pendent', temes=T())
@@ -164,7 +186,7 @@ C.caratula_apple = CARATULA_APPLE
 C.DG.cerca = lambda *a, **k: None
 C.DG.cerca_per_temes = lambda *a, **k: None
 C.DG.artista_per_titol = lambda *a, **k: None
-fonts.musicbrainz = lambda a, t: None
+fonts.musicbrainz = lambda a, t, **k: None
 ALB = {'artworkUrl100': 'https://img/100x100bb.jpg', 'collectionViewUrl': 'https://music.apple.com/x?uo=4',
        'releaseDate': '2024-05-01T00:00:00Z', 'trackCount': 4, 'collectionId': 99, 'primaryGenreName': 'Rock'}
 so.busca_album = lambda a, t: (dict(ALB), 'es')

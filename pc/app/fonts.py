@@ -301,7 +301,14 @@ def _dies_memoria(url):
     """Quant temps es poden fer servir les respostes de Discogs desades (29/12/2026, revisió d'agilitat): les edicions
     i les versions principals gairebé no canvien (30 dies); una cerca pot tenir edicions noves (7 dies); la col·lecció
     de l'Ignasi i el que és seu no es desa mai (ha de ser la d'ara). Els errors i els «no hi és» no es desen."""
-    p = urllib.parse.urlparse(url).path
+    u = urllib.parse.urlparse(url)
+    p = u.path
+    if u.netloc.endswith('musicbrainz.org'):
+        # 29/12/2026 (MusicBrainz diu 503 al 80 % de les consultes): el que respon es guarda, perquè un disc que
+        # necessita 3 consultes no hagi de tornar a començar de zero cada vegada que en falla una.
+        if re.match(r'^/ws/2/(release-group|release|artist)/[0-9a-f-]{36}', p):
+            return 30
+        return 7 if 'query=' in u.query else 0
     if p.startswith('/users/') or '/collection' in p or '/wants' in p:
         return 0
     if p.startswith('/database/search'):
@@ -870,12 +877,18 @@ def mb_pausa():
 # no fa cas de la pausa compartida: l'has demanat tu i val la pena esperar uns segons.
 MB_INSISTEIX = 3
 MB_FORCA = False
+MB_AVIS = None          # «Completa aquest disc»: avisa la pàgina de cada reintent, perquè l'espera tingui explicació
+_mb_forca_t0 = [0.0]    # quan ha començat a fallar MusicBrainz amb MB_FORCA: s'hi insisteix fort 90 s en total, no més
 
 
 def _mb(path, **q):
+    r = memoria_discogs(_mb_url(path, q))       # desada al PC (30 dies un disc, 7 una cerca): no es pregunta
+    if r is not None:
+        return r
     if mb_pausa() > 0 and not MB_FORCA:
         raise MBEnPausa()
-    intents = 8 if MB_FORCA else MB_INSISTEIX
+    fort = MB_FORCA and (not _mb_forca_t0[0] or time.time() - _mb_forca_t0[0] < 90)
+    intents = 8 if fort else MB_INSISTEIX
     for i in range(intents):
         try:
             r = _mb_ara(path, **dict(q))
@@ -884,7 +897,16 @@ def _mb(path, **q):
         except ErrorHTTP as e:
             if e.code != 503:
                 raise
+            if MB_FORCA and not _mb_forca_t0[0]:
+                _mb_forca_t0[0] = time.time()
+            if MB_FORCA and time.time() - _mb_forca_t0[0] >= 90:
+                intents = min(intents, MB_INSISTEIX)       # un disc demanat a mà no s'hi està minuts
             if i < intents - 1:
+                if MB_AVIS:
+                    try:
+                        MB_AVIS(i + 2, intents)
+                    except Exception:
+                        pass
                 time.sleep(min(2 + i, 4))
                 continue
             _mb_caigut[0] = time.time()
@@ -892,9 +914,18 @@ def _mb(path, **q):
             raise
 
 
-def _mb_ara(path, **q):
+def _mb_url(path, q):
+    q = dict(q)
     q['fmt'] = 'json'
-    return get(MB + path + '?' + urllib.parse.urlencode(q), headers=MB_UA, json_=True)
+    return MB + path + '?' + urllib.parse.urlencode(q)
+
+
+def _mb_ara(path, **q):
+    url = _mb_url(path, q)
+    r = get(url, headers=MB_UA, json_=True)
+    if r and not ('query=' in url and not any(r.get(k) for k in ('release-groups', 'releases', 'artists'))):
+        memoria_discogs(url, r)         # una cerca sense resultats no es desa: el disc hi pot entrar demà
+    return r
 
 
 def mb_any_edicio(barcode='', catno='', segell='', titol=''):
@@ -933,8 +964,16 @@ def _mb_credit(rel):
     return nom, rol
 
 
-def musicbrainz(artista, titol):
-    """Disc a MusicBrainz: any, gèneres, temes amb durada i compositors, intèrprets i caràtula (Cover Art Archive)."""
+def musicbrainz(artista, titol, rg_id=''):
+    """Disc a MusicBrainz: any, gèneres, temes amb durada i compositors, intèrprets i caràtula (Cover Art Archive).
+    Amb `rg_id` (la fitxa ja hi és enllaçada) no es torna a buscar pel nom. Si MusicBrainz deixa de respondre a mig
+    disc, torna el que ja ha respost amb `parcial` (29/12/2026: abans es llençava tot)."""
+    if rg_id:
+        try:
+            return _mb_disc({'id': rg_id})
+        except ErrorHTTP as e:
+            if e.code != 404:
+                raise
     m = re.match(r'^(.*),\s*(the|los|las|el|la|les)$', str(artista or '').strip(), re.I)
     art_cerca = f'{m.group(2)} {m.group(1)}' if m else artista             # «Cure, The» -> «The Cure»
     r = _mb('/release-group/', query=f'releasegroup:{_lucene(titol)} AND artist:{_lucene(art_cerca)}', limit=10) or {}
@@ -946,18 +985,35 @@ def musicbrainz(artista, titol):
         next((x for x in cands if NT(titol) in NT(x.get('title')) or NT(x.get('title')) in NT(titol)), None)
     if not rg:
         return None
-    g = _mb(f"/release-group/{rg['id']}", inc='genres+releases+url-rels') or {}
+    return _mb_disc(rg)
+
+
+def _mb_disc(rg):
+    try:
+        g = _mb(f"/release-group/{rg['id']}", inc='genres+releases+url-rels') or {}
+    except (MBEnPausa, ErrorHTTP) as e:
+        if isinstance(e, ErrorHTTP) and e.code != 503 or not rg.get('title'):
+            raise
+        g = {'parcial': True}           # trobat pel nom, però la fitxa del disc no respon: l'enllaç i l'any ja valen
     out = {'url': f"https://musicbrainz.org/release-group/{rg['id']}",
            'any': (g.get('first-release-date') or rg.get('first-release-date') or '')[:4],
            'generes': [x['name'] for x in sorted(g.get('genres') or [], key=lambda x: -int(x.get('count') or 0))],
            'wikidata': _qid_wikidata(g.get('relations')),
            'caratula': f"https://coverartarchive.org/release-group/{rg['id']}/front-500",
            'temes': [], 'credits': []}
+    if g.get('parcial'):
+        out['parcial'] = True
     # l'edició oficial més antiga és la que té els crèdits de l'original
     rels = sorted(g.get('releases') or [], key=lambda x: (x.get('status') != 'Official', not x.get('date'), x.get('date') or ''))
     if rels:
-        rel = _mb(f"/release/{rels[0]['id']}",
-                  inc='recordings+artist-credits+artist-rels+recording-level-rels+work-rels+work-level-rels') or {}
+        try:
+            rel = _mb(f"/release/{rels[0]['id']}",
+                      inc='recordings+artist-credits+artist-rels+recording-level-rels+work-rels+work-level-rels') or {}
+        except (MBEnPausa, ErrorHTTP) as e:
+            if isinstance(e, ErrorHTTP) and e.code != 503:
+                raise
+            out['parcial'] = True
+            return out
         out['credits'] = [_mb_credit(x) for x in rel.get('relations') or [] if x.get('artist') and x.get('type') in MB_MUSICS]
         media = rel.get('media') or []
         for med in media:

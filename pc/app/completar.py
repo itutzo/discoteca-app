@@ -41,11 +41,27 @@ def estat(text):
     desa('estat.json', dict(_LLEST, text=text, quan=datetime.datetime.now().isoformat(timespec='seconds')))
 
 
-def disc_llest(id_):
+def disc_llest(id_, abans=None):
     """«Completa aquest disc»: avisa la pàgina que el disc ja és desat (29/12/2026), perquè el mostri de seguida,
-    sense esperar el guardià del NAS i la resta de feina general que encara es fa després."""
+    sense esperar el guardià del NAS i la resta de feina general que encara es fa després. Amb `abans` (la fitxa
+    d'abans de completar), també li diu què s'hi ha afegit (`llest_nou`) i quines fonts no han respost (`llest_ff`),
+    perquè la fitxa ho digui clar en lloc d'un «Completat» que no diu res."""
     ara = datetime.datetime.now().isoformat(timespec='seconds')
     _LLEST.update(llest=str(id_), llest_t=ara)
+    _LLEST.pop('llest_nou', None)
+    _LLEST.pop('llest_ff', None)
+    try:
+        ara_d = next((d for d in llegeix('discs.json', []) if str(d.get('id')) == str(id_)), None)
+        if ara_d and abans is not None:
+            noms = {'any': 'any', 'genere': 'gènere', 'estil': 'estil', 'segell': 'segell', 'bitrate': 'bitrate',
+                    'caratula': 'caràtula', 'temes': 'temes', 'interprets': 'intèrprets'}
+            nou = [n for k, n in noms.items() if ara_d.get(k) and not abans.get(k)]
+            comp = lambda d: sum(1 for t in d.get('temes') or [] if len(t) > 2 and t[2])
+            if comp(ara_d) > comp(abans):
+                nou.append(f'compositors ({comp(ara_d) - comp(abans)} temes)')
+            _LLEST.update(llest_nou=nou, llest_ff=list(ara_d.get('font_fallada') or []))
+    except Exception as e:
+        log(f'Avís a la pàgina: error {e!r}')
     estat('Disc completat; acabant la feina general…')
 
 
@@ -3047,6 +3063,8 @@ def completa(d, artistes, estils_meus):
                         break
             except Exception as e:
                 log(f'  Discogs (artista pel títol): error {e!r}')
+                d.pop('art_dg', None)       # no ha respost: no compta com a provat (30 dies)
+                fallades.add('Discogs')
     # 1a-bis. trobat a Discogs (temes comprovats) però l'artista de la fitxa és només l'any de la carpeta («(1994)  -
     # In The Trees»): l'artista passa al de Discogs i la carpeta es reanomenarà (21/12/2026, The Watchmen)
     if dg and not variant and str(d.get('id', '')).startswith('nas') and comu.any_solt(nom_art) \
@@ -3097,6 +3115,8 @@ def completa(d, artistes, estils_meus):
                                     titols, [a for a in dict.fromkeys(arts) if N(a)])
         except Exception as e:
             log(f'  Discogs (per temes): error {e!r}')
+            d.pop('id_temes', None)         # no ha respost: no compta com a provat (30 dies)
+            fallades.add('Discogs')
         if dg and antiga:
             art_dg = re.sub(r'\s*\(\d+\)$', '', dg.get('artista') or '').strip()
             if comu.mateix_artista(art_dg, nom_art) or comu.mateixos_musics(art_dg, nom_art) \
@@ -3177,6 +3197,15 @@ def completa(d, artistes, estils_meus):
             omple('catno', dg.get('catno'))
             omple('barcode', dg.get('barcode'))
 
+    # 1d. 29/12/2026: una fitxa ja enllaçada a una edició de Discogs que ara no s'ha trobat pel nom (error de la cerca,
+    # o una fitxa reconeguda pels temes amb el nom escrit diferent) fa servir la seva edició: sense això es quedava
+    # sense compositors, intèrprets ni caràtula de Discogs i depenia només de MusicBrainz
+    if not dg and d.get('discogs_release') and 'Discogs' in fonts_d and not cancons_soltes(nom_art, titol):
+        try:
+            dg = DG.release(d['discogs_release'])
+        except Exception as e:
+            log(f'  Discogs (edició de la fitxa): error {e!r}')
+            fallades.add('Discogs')
     # 2. AllMusic: ja no es consulta (bloqueja l'accés automàtic des del 28/10/2026; decisió de l'Ignasi, 10/11/2026)
     am = None
     d.pop('am_error', None)
@@ -3184,7 +3213,10 @@ def completa(d, artistes, estils_meus):
     mb = None
     if not am and nom_art and titol:
         try:
-            mb = fonts.musicbrainz(nom_art, titol)
+            m_rg = re.search(r'/release-group/([0-9a-f-]{36})', str(fonts_d.get('MusicBrainz') or ''))
+            mb = fonts.musicbrainz(nom_art, titol, rg_id=m_rg.group(1) if m_rg else '')
+            if mb and mb.pop('parcial', None):
+                fallades.add('MusicBrainz')     # ha respost a mitges: es fa servir el que hi ha i es torna a provar
         except fonts.MBEnPausa:
             fallades.add('MusicBrainz')
             d['_mb_pausa'] = True       # no s'hi ha preguntat (pausa després d'un 503): no gasta cap intent
@@ -3218,7 +3250,9 @@ def completa(d, artistes, estils_meus):
         omple('estil', est)
 
     # 2c. L'estil que diuen més fonts (norma del 21/11/2026), un sol cop per disc (EST_VERSIO)
-    if (dg or mb) and d.get('est_v') != EST_VERSIO and not cancons_soltes(nom_art, titol):
+    # (si MusicBrainz no ha respost, l'estil no es decideix ara amb una font menys: ho farà revisa_estils())
+    if (dg or mb) and d.get('est_v') != EST_VERSIO and not cancons_soltes(nom_art, titol) \
+            and 'MusicBrainz' not in fallades:
         try:
             d['auto'] = sorted(auto)            # vots_estil() mira si l'estil l'havia posat el programa
             vots = fonts_estil(d, nom_art, dg or {}, mb or {})
@@ -3247,8 +3281,8 @@ def completa(d, artistes, estils_meus):
         if t[2]:
             continue
         for llista in (ref, ref_dg, ref_mb):
-            m = max(llista, key=lambda r: sim(r['titol'], t[1]), default=None)
-            if m and sim(m['titol'], t[1]) > 0.75 and m['compositors']:
+            m = tema_de_llista(llista, t[1])
+            if m:
                 t[2] = ' / '.join(m['compositors'])
                 posat = True
                 break
@@ -3264,8 +3298,8 @@ def completa(d, artistes, estils_meus):
             for t in temes:
                 if t[2]:
                     continue
-                m = max(altres, key=lambda r: sim(r['titol'], t[1]), default=None)
-                if m and sim(m['titol'], t[1]) > 0.75 and m['compositors']:
+                m = tema_de_llista(altres, t[1])
+                if m:
                     t[2] = ' / '.join(m['compositors'])
                     posat = True
                     n_alt += 1
@@ -3273,6 +3307,7 @@ def completa(d, artistes, estils_meus):
                 log(f"  Compositors: {n_alt} temes, d'una altra edició del disc a Discogs")
         except Exception as e:
             log(f'  Compositors (altres edicions): error {e!r}')
+            fallades.add('Discogs')
     if posat:
         auto.add('compositors'); canvis.append('compositors')
     firma_abans = firma_temes(temes)
@@ -3325,7 +3360,7 @@ def completa(d, artistes, estils_meus):
                     if N(m) not in vist:
                         P.append([m, '', 0])
             except Exception:
-                pass
+                fallades.add('Discogs')
         if P:
             d['interprets'] = P
             auto.add('interprets'); canvis.append('interprets')
@@ -3394,6 +3429,8 @@ def completa(d, artistes, estils_meus):
                 canvis.append('titol')
         except Exception as e:
             log(f'  Apple Music (per temes): error {e!r}')
+            d.pop('ap_temes', None)         # no ha respost: no compta com a provat (30 dies)
+            fallades.add('Apple Music')
     if (not d.get('caratula') or not trobat) and nom_art and titol and not cancons_soltes(nom_art, titol):
         try:
             abans = {k: d.get(k) for k in ('any', 'genere')}
@@ -3435,6 +3472,18 @@ def completa(d, artistes, estils_meus):
     if ap:
         d.pop('no_trobat', None)
     return canvis, bool(am), bool(dg), bool(mb)
+
+
+def tema_de_llista(llista, titol):
+    """El tema d'una font (amb compositors) que és `titol`: primer el mateix tema amb les regles de sempre
+    (`comu.tema_igual`: «Killing Time (Original Demo Version)» = «Killing Time») i, si no, el que s'hi assembla més
+    (75 %). 29/12/2026: abans només la semblança, i un tema amb parèntesi quedava sense compositor per sempre."""
+    amb = [r for r in llista or [] if r.get('compositors')]
+    for r in amb:
+        if comu.tema_igual(r.get('titol') or '', titol):
+            return r
+    m = max(amb, key=lambda r: sim(r['titol'], titol), default=None)
+    return m if m and sim(m['titol'], titol) > 0.75 else None
 
 
 def disc_de(r):
@@ -3755,10 +3804,16 @@ CLAUS = ('any', 'genere', 'estil', 'clasamg', 'segell', 'bitrate', 'caratula', '
 CLAUS_COMPLET = tuple(k for k in CLAUS if k != 'clasamg')
 
 
+# un silenci o una pista sense títol no tenen compositor: no fan el disc incomplet per sempre (29/12/2026)
+_SENSE_AUTOR = re.compile(r'^\W*(silence|silent( track)?|no song|no audio|empty track|untitled(\s*#?\d+)?|sense t[ií]tol|'
+                          r'sin t[ií]tulo|hidden track|blank|data track|no title)\W*$|^\W*$', re.I)
+
+
 def incomplet(d):
     if any(not d.get(k) for k in CLAUS_COMPLET):
         return True
-    return any(len(t) > 2 and not t[2] for t in d.get('temes', []))   # temes sense compositor
+    # temes sense compositor (un silenci o una pista sense títol no en tenen: no fan el disc incomplet per sempre)
+    return any(len(t) > 2 and not t[2] and not _SENSE_AUTOR.match(str(t[1] or '')) for t in d.get('temes', []))
 
 
 def resum():
@@ -4302,17 +4357,28 @@ def revisa_estils(n=200):
     copia_estils_abans(discs)
     cua = [d for d in discs if d.get('est_v') != EST_VERSIO
            and (d.get('discogs_release') or (d.get('fonts') or {}).get('MusicBrainz'))
-           and not cancons_soltes(artistes.get(str(d.get('artista')), ''), d.get('titol', ''))][:n]
+           and not cancons_soltes(artistes.get(str(d.get('artista')), ''), d.get('titol', ''))]
     if not cua:
         return 0
     E, estils_meus = estils_vocabulari(discs), estils_de_la_discoteca(discs)
     resultat = {}
+    seguits = 0
     for d in cua:
+        if len(resultat) >= n:
+            break
         try:
             vots = fonts_estil(d, artistes.get(str(d.get('artista')), ''))
+            seguits = 0
         except Exception as e:
-            log(f'  Estils: error {e!r} («{d.get("titol", "")}»); la resta es mirarà un altre dia')
-            break
+            # 29/12/2026: un disc on una font no respon no atura la tanda (abans el primer error de MusicBrainz
+            # deixava els 200 discos de la nit sense mirar); aquell disc queda per a un altre dia
+            seguits += 1
+            if seguits >= 8:
+                log(f'  Estils: 8 errors seguits ({e!r}); la resta es mirarà un altre dia')
+                break
+            if isinstance(e, fonts.MBEnPausa) and 0 < fonts.mb_pausa() <= 60:
+                time.sleep(fonts.mb_pausa() + 1)
+            continue
         resultat[d['id']] = (d.get('estil'), *decideix_estil(d, vots, E, estils_meus))
     canviats = 0
     with comu.BLOC:
@@ -4344,7 +4410,8 @@ def tanda(mode, n, id_=None):
         cua = [d for d in discs if str(d.get('id')) == str(id_)]
     else:
         fa7 = (datetime.date.today() - datetime.timedelta(days=7)).isoformat()
-        pend = [d for d in discs if d.get('reintenta') or (d.get('estat') == 'pendent' and (not d.get('proc') or d['proc'] < fa7))]
+        pend = [d for d in discs if d.get('reintenta') or (d.get('estat') == 'pendent' and (not d.get('proc') or d['proc'] < fa7))
+                or (d.get('font_fallada') and (d.get('fall_proper') or AVUI) <= AVUI)]
         pend.sort(key=lambda d: d.get('proc') or '')
         if mode == 'pendents':
             cua = pend
@@ -4395,18 +4462,25 @@ def tanda(mode, n, id_=None):
             if ff:
                 # només compta com a intent si s'ha preguntat a la font i no ha respost; si MusicBrainz estava en
                 # pausa (no s'hi ha preguntat), el disc es torna a provar sense gastar intents
-                if [f for f in ff if not (f == 'MusicBrainz' and pausa)]:
+                # 29/12/2026: com a molt un intent per dia (la segona passada, el vigilant i els botons en gastaven
+                # quatre en una tarda), i «Completa aquest disc» no en gasta cap
+                if [f for f in ff if not (f == 'MusicBrainz' and pausa)] and mode != 'disc' \
+                        and d.get('fall_d') != AVUI:
                     d['fall_n'] = d.get('fall_n', 0) + 1
+                    d['fall_d'] = AVUI
                 if d.get('fall_n', 0) <= REINTENTS_FONT:
                     d['reintenta'] = True       # si tampoc respon a la segona passada, a la propera execució
+                    d.pop('fall_proper', None)
                     if not segona:
                         repetir.append(d)
                 else:
-                    d.pop('fall_n', None)       # la propera revisió dels incomplets hi tornarà amb els intents a zero
-                    log(f"  {nom}: {', '.join(ff)} no ha respost en {REINTENTS_FONT} intents; es deixa per a la "
-                        f"revisió dels incomplets")
+                    # ja no cada dia, però tampoc aparcat 90 dies: es torna a provar sol cada setmana
+                    d['fall_proper'] = (datetime.date.today() + datetime.timedelta(days=7)).isoformat()
+                    log(f"  {nom}: {', '.join(ff)} no ha respost en {REINTENTS_FONT} dies; es tornarà a provar "
+                        f"el {d['fall_proper']}")
             else:
-                d.pop('fall_n', None)
+                for k in ('fall_n', 'fall_d', 'fall_proper'):
+                    d.pop(k, None)
         except Exception as e:
             log(f'  {nom}: ERROR {e!r}')
             d['proc'] = AVUI
@@ -5858,7 +5932,7 @@ def any_edicio(r, original=''):
         a = fonts.mb_any_edicio(r.get('barcode'), r.get('catno'), r.get('segell'), r.get('titol'))
     except Exception as e:
         log(f'  Edició: MusicBrainz no ha respost per l\'any ({e!r})')
-        a = ''
+        return '', 'mb_pendent'     # no és que cap font ho digui: es torna a mirar (abans quedava 180 dies sense any)
     if a and (not original or a >= original):
         return a, 'musicbrainz'
     return '', ''
@@ -5940,7 +6014,9 @@ def revisa_versions(n=100, id_=None):
     cua = [d for d in discs if d.get('carpeta') and d.get('temes') and not cancons_soltes(artistes.get(str(d.get('artista')), ''), d.get('titol', ''))
            and (not d.get('ver_rev') or d.get('ver_m') != d.get('nas_m') or d['ver_rev'] < vell
                 # reedicions sense any (abans no es buscava als crèdits ni a MusicBrainz): un cop més (28/12/2026)
-                or ((d.get('versio') or {}).get('re') and not d['versio'].get('any') and d.get('ver_any') != VER_ANY))][:n]
+                or ((d.get('versio') or {}).get('re') and not d['versio'].get('any') and d.get('ver_any') != VER_ANY))]
+    cua.sort(key=lambda d: d.get('ver_pend') or '')     # els que esperen MusicBrainz, al final: no tapen la resta
+    cua = cua[:n]
     if id_ is not None:     # «Completa aquest disc»: també quina edició és, encara que ja s'hagués mirat (28/12/2026)
         cua = [d for d in discs if str(d.get('id')) == str(id_) and d.get('carpeta') and d.get('temes')]
     if not cua:
@@ -5961,6 +6037,12 @@ def revisa_versions(n=100, id_=None):
             if d.get('id') in resultat:
                 v = resultat[d['id']]
                 d['ver_rev'], d['ver_m'], d['ver_any'] = AVUI, d.get('nas_m'), VER_ANY
+                if v and v.get('any_font') == 'mb_pendent':
+                    v['any_font'] = ''
+                    d.pop('ver_any', None)          # MusicBrainz no ha respost: l'any de la reedició es torna a mirar
+                    d['ver_pend'] = AVUI
+                else:
+                    d.pop('ver_pend', None)
                 if v:
                     d['versio'] = v
                     n_re += bool(v.get('re'))
@@ -6776,13 +6858,14 @@ def completa_un_disc(id_, t0):
     clau = lambda d: [d.get(k) for k in ('artista', 'titol', 'any', 'temes', 'carpeta', 'temes_corregits', 'ident_temes')] if d else None
     fets = 0
     fonts.MB_FORCA = True       # un disc demanat a mà: s'insisteix més amb MusicBrainz (29/12/2026)
+    fonts.MB_AVIS = lambda i, n: estat(f'MusicBrainz no respon; intent {i} de {n}…')
     try:
         abans = el_disc()
         passos(('Pendents', lambda: repara_pendents(id_)), ('Pendents', lambda: repara_artista_any(id_)),
                ('Caràtules no quadrades', lambda: revisa_caratules_girades(1, id_)))
         fets = tanda('disc', 1, id_)
         passos(("Any de l'original", lambda: revisa_anys(1, id_)), ('Edicions', lambda: revisa_versions(1, id_)))
-        disc_llest(id_)
+        disc_llest(id_, abans or {})
         despres = el_disc()
         c = (despres or {}).get('carpeta')
         if despres and c and (clau(abans) != clau(despres) or not CARPETA.match(c) or despres.get('reanomena_nas')
@@ -6821,8 +6904,11 @@ def main():
             estat(f'Completant el disc (la feina «{altra}» continua en marxa)…')
             try:
                 comu.aplica_canvis_mobil()
+                fonts.MB_FORCA = True       # l'has demanat tu: s'insisteix a MusicBrainz encara que hi hagi pausa
+                fonts.MB_AVIS = lambda i, n: estat(f'MusicBrainz no respon; intent {i} de {n}…')
+                abans_d = next((json.loads(json.dumps(d)) for d in llegeix('discs.json', []) if str(d.get('id')) == str(a.id)), {})
                 tanda('disc', 1, a.id)
-                disc_llest(a.id)
+                disc_llest(a.id, abans_d)
             except Exception as e:
                 log(f'Completa aquest disc: error {e!r}')
             estat('')

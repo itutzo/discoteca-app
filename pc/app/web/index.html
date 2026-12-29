@@ -477,9 +477,10 @@ function peopleList(d){ return d.interprets || []; }
 // Camps que compten per a «complet del tot» (els mateixos que incomplet() de completar.py).
 // La nota d'AllMusic no hi compta: AllMusic bloqueja l'accés i ja no es pot omplir.
 const CAMPS_COMPLET = [['any','Any'],['genere','Gènere'],['estil','Estil'],['segell','Segell'],['bitrate','Bitrate'],['caratula','Caràtula'],['temes','Temes'],['interprets','Intèrprets']];
+const SENSE_AUTOR = /^\W*(silence|silent( track)?|no song|no audio|empty track|untitled(\s*#?\d+)?|sense t[ií]tol|sin t[ií]tulo|hidden track|blank|data track|no title)\W*$|^\W*$/i;
 function faltaDades(d){
   const f = CAMPS_COMPLET.filter(([k]) => { const v = d[k]; return v == null || v === '' || (Array.isArray(v) && !v.length); }).map(([,l]) => l);
-  const sense = (d.temes || []).filter(t => t.length > 2 && !t[2]).length;
+  const sense = (d.temes || []).filter(t => t.length > 2 && !t[2] && !SENSE_AUTOR.test(String(t[1] || ''))).length;   // un silenci o una pista sense títol no tenen compositor
   if(sense) f.push(sense === (d.temes || []).length ? 'compositors' : `compositor de ${sense} ${sense === 1 ? 'tema' : 'temes'}`);
   return f;
 }
@@ -618,12 +619,13 @@ function renderSheet(){
   const sides = new Set(t.map(x=>x[3]).filter(v=>v && v!=='*'));
   sh.innerHTML = `
   <div class="bar"><button class="btn ghost" type="button" data-close>← Tanca</button><span class="sp"></span>
-    <button class="btn" type="button" data-run="disc" data-id="${esc(d.id)}">Completa aquest disc</button>
+    <span class="estat" id="estatFitxa" style="font-size:12px;margin-right:8px"></span><button class="btn" type="button" data-run="disc" data-id="${esc(d.id)}">Completa aquest disc</button>
     ${canWrite?'<button class="btn" type="button" data-edit>Edita</button>':''}</div>
   <div class="body">
-    ${d.revisar?'<div class="notice">Completat automàticament: revisa-ho quan puguis. Si tot és correcte, edita i desa per treure aquest avís.</div>':''}
+    ${resDisc && String(resDisc.id)===String(d.id) ? `<div class="notice" style="border-color:#3a7">${resDisc.nou.length ? 'Afegit ara: ' + esc(resDisc.nou.join(', ')) + '.' : 'Ara no s\'ha trobat res de nou.'}${resDisc.ff.length ? ' No ' + (resDisc.ff.length>1?'han':'ha') + ' respost: ' + esc(resDisc.ff.join(', ')) + ' (' + esc(resDisc.hora) + '); el programa ho tornarà a provar sol, no cal que hi tornis.' : (faltaDades(d).length ? ' Totes les fonts han respost i no tenen el que falta: es pot omplir amb «Edita».' : ' El disc és complet.')}</div>` : ''}
+    ${d.revisar?'<div class="notice">Completat automàticament: revisa-ho quan puguis. Si tot és correcte, prem «Edita» i «Desa» i aquest avís marxa.</div>':''}
     ${d.estat==='pendent'?'<div class="notice">Pendent de completar: el procés automàtic hi afegirà les dades que falten.</div>':''}
-    ${(()=>{ const f = faltaDades(d); if(!f.length) return ''; const ff = (d.font_fallada||[]).join(', '); return ff ? `<div class="notice">Hi falta: ${esc(f.join(', '))}. A l'última passada no ${(d.font_fallada||[]).length>1?'han':'ha'} respost: ${esc(ff)}. Es tornarà a provar sol a la passada següent; no cal prémer «Completa aquest disc».</div>` : `<div class="notice">Hi falta: ${esc(f.join(', '))}. Les fonts automàtiques no ho tenen; es pot omplir a mà amb «Edita».</div>`; })()}
+    ${(()=>{ const f = faltaDades(d); if(!f.length) return ''; const ff = (d.font_fallada||[]).join(', '); const quan = d.fall_proper ? `el ${esc(d.fall_proper.split('-').reverse().join('/'))}` : 'a la tasca diària (14:30)'; return ff ? `<div class="notice">Hi falta: ${esc(f.join(', '))}. L'última vegada no ${(d.font_fallada||[]).length>1?'han':'ha'} respost: ${esc(ff)}. El programa ho tornarà a provar sol ${quan}.</div>` : !d.proc ? `<div class="notice">Hi falta: ${esc(f.join(', '))}. Encara no s'ha repassat; es farà sol.</div>` : `<div class="notice">Hi falta: ${esc(f.join(', '))}. Les fonts han respost i no ho tenen; es pot omplir a mà amb «Edita».</div>`; })()}
     ${anyDiferent(d)?`<div class="notice">L'any de la fitxa (${esc(String(d.any).slice(0,4))}) no és el de l'original (${esc(anyOriginal(d))}, segons ${d.any_ok?'les fonts':d.versio?.orig?'Discogs':'el nom de la carpeta'}). ${d.any_dub?`Les fonts no coincideixen (${esc(Object.entries(d.any_dub).map(([k,v])=>k+' '+v).join(', '))}): el programa no el canvia sol; si cal, corregeix-lo amb «Edita».`:d.any_ok?'L\'has canviat a mà: es queda el teu.':'El programa el corregirà sol (la fitxa i la carpeta del NAS) quan el comprovi amb Discogs i MusicBrainz.'}</div>`:''}
     ${d.any_abans!=null&&String(d.any_abans)!==String(d.any||'')&&!anyDiferent(d)?`<div class="notice">Any corregit sol: abans ${esc(String(d.any_abans||'(buit)'))}, ara el de l'original${d.any_fonts?' ('+esc(Object.entries(d.any_fonts).map(([k,v])=>k+' '+v).join(', '))+')':''}.</div>`:''}
     ${d.falten?.length?`<div class="notice">A la carpeta hi falten ${d.falten.length} ${d.falten.length===1?'tema':'temes'} respecte al disc de Discogs${d.falt_f2?' (confirmat amb '+esc(d.falt_f2)+')':''}: ${esc(d.falten.join(', '))}.</div>`:''}
@@ -1958,25 +1960,26 @@ async function start(){
   pollEstat();
 }
 /* ---------- Completador ---------- */
-let wasRunning = false, lastLlest;
+let wasRunning = false, lastLlest, resDisc = null, feinaDisc = false;
 async function pollEstat(){
   try{
     const st = await api('/api/estat');
     const el = $('#estat');
+    const ef = $('#estatFitxa'); if(ef) ef.textContent = (st.propi ?? st.en_marxa) ? (st.text || 'Treballant…') : '';
     if(st.en_marxa){ el.hidden = false; el.textContent = st.text || 'Treballant…'; wasRunning = true; }
-    else { el.hidden = !st.text; el.textContent = st.text ? 'Últim: ' + st.text : ''; if(wasRunning){ wasRunning = false; await load(); toast('Completat'); } }
+    else { el.hidden = !st.text; el.textContent = st.text ? 'Últim: ' + st.text : ''; if(wasRunning){ wasRunning = false; await load(); if(!feinaDisc) toast('Completat'); feinaDisc = false; } }
     // «Completa aquest disc»: el disc es mostra quan és llest, sense esperar la feina general de després (29/12/2026)
-    if(st.llest && st.llest_t !== lastLlest){ const primer = lastLlest === undefined; lastLlest = st.llest_t; if(!primer){ await load(); toast('Disc completat'); } }
+    if(st.llest && st.llest_t !== lastLlest){ const primer = lastLlest === undefined; lastLlest = st.llest_t; if(!primer){ if(st.llest_nou) resDisc = {id: st.llest, nou: st.llest_nou || [], ff: st.llest_ff || [], hora: String(st.llest_t || '').slice(11, 16)}; await load(); if(!(current && String(current.id) === String(st.llest))) toast('Disc completat'); } }
     else if(lastLlest === undefined) lastLlest = st.llest_t || null;
     document.querySelectorAll('[data-run]').forEach(b => b.disabled = b.dataset.run === 'disc' ? !!(st.propi ?? st.en_marxa) : !!st.en_marxa);
   }catch{}
-  setTimeout(pollEstat, wasRunning ? 3000 : 15000);
+  setTimeout(pollEstat, wasRunning ? (feinaDisc ? 1500 : 3000) : 15000);
 }
 async function run(mode, id){
   try{
     const r = await api('/api/completa?mode=' + mode + (id ? '&id=' + encodeURIComponent(id) : ''), {method:'POST'});
     if(!r.ok){ toast(r.motiu || 'Ja està treballant'); return; }
-    wasRunning = true; toast('Començat'); setTimeout(pollEstat, 1500);
+    wasRunning = true; feinaDisc = mode === 'disc'; if(mode === 'disc'){ resDisc = null; const ef = $('#estatFitxa'); if(ef) ef.textContent = 'Començant…'; } else toast('Començat'); setTimeout(pollEstat, 1500);
   }catch{ toast('No s\'ha pogut començar.'); }
 }
 const esLocal = ['localhost','127.0.0.1'].includes(location.hostname);
