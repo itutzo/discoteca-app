@@ -893,6 +893,23 @@ def musicbrainz(artista, titol):
     return out
 
 
+def mb_grup_per_nom(artista, titol):
+    """L'identificador del disc (release-group) a MusicBrainz buscat per artista i títol, amb una sola consulta, per
+    contrastar «Falten cançons» quan la fitxa no té enllaç a MusicBrainz (29/12/2026). Qui crida comprova els temes.
+    Torna '' si no hi és; llança l'error si MusicBrainz no respon."""
+    m = re.match(r'^(.*),\s*(the|los|las|el|la|les)$', str(artista or '').strip(), re.I)
+    art = f'{m.group(2)} {m.group(1)}' if m else artista
+    r = _mb('/release-group/', query=f'releasegroup:{_lucene(titol)} AND artist:{_lucene(art)}', limit=10)
+    if r is None:
+        raise OSError('MusicBrainz no respon')
+    for x in sorted(r.get('release-groups') or [], key=lambda x: -int(x.get('score') or 0)):
+        noms = [c.get('name') or (c.get('artist') or {}).get('name') or '' for c in x.get('artist-credit') or [] if isinstance(c, dict)]
+        if any(N(art) and (N(art) in N(n) or N(n) in N(art)) for n in noms if N(n)) and \
+                (NT(x.get('title')) == NT(titol) or NT(titol) in NT(x.get('title')) or NT(x.get('title')) in NT(titol)):
+            return x.get('id') or ''
+    return ''
+
+
 _MB_EDS = {}
 
 
