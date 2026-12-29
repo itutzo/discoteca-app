@@ -82,8 +82,9 @@ C.formata_tots()
 C.formata_tots()        # una segona passada no ha de canviar res més
 D = {str(d['id']): d for d in C.llegeix('discs.json', [])}
 ara = set(os.listdir(nas))
-paperera = [x for x in ara if x.startswith('.Paperera')]
-dins_paperera = set(os.listdir(os.path.join(nas, paperera[0]))) if paperera else set()
+# la paperera és al costat de «Mi Musica», sense punt (29/12/2026)
+paperera = [x for x in os.listdir(os.path.dirname(nas)) if x.startswith('Paperera duplicats')]
+dins_paperera = set(os.listdir(os.path.join(os.path.dirname(nas), paperera[0]))) if paperera else set()
 informe = open(os.path.join(tmp, 'format_nas_informe.txt'), encoding='utf-8').read()
 ok = True
 
