@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Consultes a AllMusic, Discogs, MusicBrainz, Last.fm i Apple Music."""
-import json, re, time, difflib, random, urllib.request, urllib.parse, urllib.error, gzip, subprocess, sys
+import json, os, re, time, difflib, random, urllib.request, urllib.parse, urllib.error, gzip, subprocess, sys
 
 try:
     from bs4 import BeautifulSoup
@@ -54,6 +54,8 @@ def get(url, headers=None, json_=False, binari=False, intents=3):
         try:
             if host == 'musicbrainz.org':
                 comu.mb_torn()          # el ritme es comparteix amb la pàgina i amb les altres tasques (07/12/2026)
+            elif host == 'api.discogs.com':
+                comu.torn_compartit('discogs', PAUSA[host])     # també entre processos (29/12/2026)
             _ultim[host] = time.time()
             if _sessio:
                 r = _sessio.get(url, headers=h, timeout=30)
@@ -292,6 +294,50 @@ def _pistes(tracklist):
     return out
 
 
+_MEM = {'db': None, 'fallada': False}
+
+
+def _dies_memoria(url):
+    """Quant temps es poden fer servir les respostes de Discogs desades (29/12/2026, revisió d'agilitat): les edicions
+    i les versions principals gairebé no canvien (30 dies); una cerca pot tenir edicions noves (7 dies); la col·lecció
+    de l'Ignasi i el que és seu no es desa mai (ha de ser la d'ara). Els errors i els «no hi és» no es desen."""
+    p = urllib.parse.urlparse(url).path
+    if p.startswith('/users/') or '/collection' in p or '/wants' in p:
+        return 0
+    if p.startswith('/database/search'):
+        return 7
+    if re.match(r'^/(releases|masters|artists)/\d+', p):
+        return 30
+    return 0
+
+
+def memoria_discogs(url, resposta=None):
+    """Llegeix (sense `resposta`) o desa una resposta de Discogs a ~/.discoteca/discogs_memoria.sqlite (fora de
+    Dropbox). Qualsevol problema amb l'arxiu fa que es pregunti a Discogs com abans: mai atura res."""
+    dies = _dies_memoria(url)
+    if not dies or _MEM['fallada'] or os.environ.get('DISCOTECA_SENSE_MEMORIA'):
+        return None
+    try:
+        if _MEM['db'] is None:
+            import sqlite3
+            os.makedirs(comu.CONFIG_DIR, exist_ok=True)
+            db = sqlite3.connect(os.path.join(comu.CONFIG_DIR, 'discogs_memoria.sqlite'), timeout=10)
+            db.execute('CREATE TABLE IF NOT EXISTS r (url TEXT PRIMARY KEY, t REAL, j TEXT)')
+            db.commit()
+            _MEM['db'] = db
+        db = _MEM['db']
+        if resposta is None:
+            f = db.execute('SELECT t, j FROM r WHERE url = ?', (url,)).fetchone()
+            if f and time.time() - f[0] < dies * 86400:
+                return json.loads(f[1])
+            return None
+        db.execute('INSERT OR REPLACE INTO r VALUES (?, ?, ?)', (url, time.time(), json.dumps(resposta)))
+        db.commit()
+    except Exception:
+        _MEM['fallada'] = True
+    return None
+
+
 class Discogs:
     def __init__(self, token):
         self.h = {'Authorization': f'Discogs token={token}'} if token else {}
@@ -307,11 +353,16 @@ class Discogs:
         c = self._cache.get(url)
         if c and ara - c[0] < 3600:
             return c[1]
+        r = memoria_discogs(url)        # 29/12/2026: memòria desada al PC, entre execucions
+        if r is not None:
+            self._cache[url] = (ara, r)
+            return r
         r = get(url, headers=self.h, json_=True)
         if r is not None:
             if len(self._cache) > 3000:
                 self._cache.clear()
             self._cache[url] = (ara, r)
+            memoria_discogs(url, r)
         return r
 
     def per_codi(self, barcode=None, catno=None):
@@ -739,14 +790,16 @@ class MBEnPausa(ErrorHTTP):
 
 def mb_pausa():
     """Segons que queden de la pausa de MusicBrainz (d'aquest procés o d'un altre de la Discoteca); 0 si no n'hi ha."""
-    return max(0.0, 300 - (time.time() - _mb_caigut[0]), comu.mb_caigut())
+    return max(0.0, 20 - (time.time() - _mb_caigut[0]), comu.mb_caigut())
 
 
 def _mb(path, **q):
     if mb_pausa() > 0:
         raise MBEnPausa()
     try:
-        return _mb_ara(path, **q)
+        r = _mb_ara(path, **q)
+        comu.mb_be()
+        return r
     except ErrorHTTP as e:
         if e.code == 503:
             _mb_caigut[0] = time.time()

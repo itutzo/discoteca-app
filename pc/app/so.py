@@ -115,6 +115,8 @@ def busca_per_temes(temes, artistes=(), senzill=None):
     # un senzill de 2 temes (09/12/2026, «Levee Walkers (2017)»): només amb l'artista de la carpeta o dels arxius
     # (`senzill`), i el disc d'Apple Music ha de ser d'aquest artista i tenir exactament aquests 2 temes
     dos = len(meus) == 2 and bool(senzill and N(senzill))
+    if senzill is not None and not dos:
+        return None, None      # 29/12/2026: sense senzill de 2 temes, seria la mateixa cerca d'abans repetida (~19 s)
     if len(meus) < 3 and not dos:
         return None, None
     if dos:

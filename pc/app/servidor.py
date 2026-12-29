@@ -215,6 +215,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if p == '/api/disc':
                 rec = json.loads(self._body())
+                base = rec.pop('_base', None)       # la fitxa tal com la va carregar la pàgina (29/12/2026)
                 reanomena = False
                 with BLOC:
                     discs = llegeix('discs.json', [])
@@ -226,8 +227,9 @@ class Handler(BaseHTTPRequestHandler):
                             for c in ('carpeta', 'carpeta_nova', 'arxius_pendents', 'reanomena_nas'):
                                 if d.get(c):
                                     rec[c] = d[c]
+                            rec = comu.fusiona_desada(d, rec, base)   # ni marques ni dades noves de la tasca es perden
                             reanomena = comu.marca_reanomena(d, rec)
-                            discs[i] = comu.conserva_interns(d, rec)     # les marques del programa no es perden (22/11/2026)
+                            discs[i] = rec
                             break
                     else:
                         discs.append(rec)

@@ -2862,14 +2862,23 @@ def bitrate_estimat(d, temes_am, temes_dg, variable=False, temes_mb=(), temes_ex
 RECS_V = 2      # 2: amb l'enllaç de cada font i discos dels artistes similars de Last.fm
 
 
+_RECS_FETS = set()
+
+
 def recomana(d, nom_art, am, dg):
-    recs = llegeix('recs.json', {})
     k = str(d['artista'])
-    vell = recs.get(k)
-    if vell and vell.get('updatedAt', '') > (datetime.date.today() - datetime.timedelta(days=180)).isoformat() \
-            and len(vell.get('fonts', [])) >= 3 and (not am or 'AllMusic' in vell.get('fonts', [])) \
-            and vell.get('v', 1) >= RECS_V and (not LFM or 'Last.fm' in vell.get('fonts', [])):
+    if k in _RECS_FETS:              # un sol cop per artista i execució (29/12/2026)
         return
+    _RECS_FETS.add(k)
+    recs = llegeix('recs.json', {})
+    vell = recs.get(k)
+    # 29/12/2026 (revisió d'agilitat): abans es demanava Last.fm i 3 fonts; Last.fm refusa la clau des de l'1/12 i
+    # AllMusic no es consulta, així que es tornava a calcular a cada disc (fins a 6 pàgines d'Apple Music, 12-18 s).
+    # Ara: recents (30 dies) no es refan mai; fins a 180 dies, si ja tenen 2 fonts.
+    if vell and vell.get('v', 1) >= RECS_V:
+        dies = lambda n: (datetime.date.today() - datetime.timedelta(days=n)).isoformat()
+        if vell.get('updatedAt', '') > dies(30) or (vell.get('updatedAt', '') > dies(180) and len(vell.get('fonts', [])) >= 2):
+            return
     me = N(nom_art)
     A, D = {}, {}
 
@@ -3609,6 +3618,15 @@ def tanda(mode, n, id_=None):
             log(f'  {nom}: ERROR {e!r}')
             d['proc'] = AVUI
             d['proc_error'] = str(e)[:200]
+            # 29/12/2026 (revisió de fiabilitat): abans el disc quedava aparcat 7-90 dies; ara es torna a provar a la
+            # passada següent, com quan una font no respon, com a molt REINTENTS_FONT vegades
+            d['fall_n'] = d.get('fall_n', 0) + 1
+            if d['fall_n'] <= REINTENTS_FONT:
+                d['reintenta'] = True
+            else:
+                d.pop('fall_n', None)
+        else:
+            d.pop('proc_error', None)
         desador.afegeix(abans, d)
 
     try:

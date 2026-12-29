@@ -1168,7 +1168,7 @@ async function onSave(e){
     if($('#e_pend').checked) rec.estat = 'pendent';
     if(current?.fonts) rec.fonts = current.fonts;
     if(current?.auto) rec.auto = current.auto;
-    await postJSON('/api/disc', rec);
+    await postJSON('/api/disc', current ? {...rec, _base: current} : rec);
     const i = discs.findIndex(x => String(x.id) === String(id)); if(i >= 0) discs[i] = rec; else discs.push(rec);
     rebuild(); render();
     current = byId.get(id); editing = false; renderSheet();
