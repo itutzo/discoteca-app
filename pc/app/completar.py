@@ -6775,6 +6775,7 @@ def completa_un_disc(id_, t0):
 
     clau = lambda d: [d.get(k) for k in ('artista', 'titol', 'any', 'temes', 'carpeta', 'temes_corregits', 'ident_temes')] if d else None
     fets = 0
+    fonts.MB_FORCA = True       # un disc demanat a mà: s'insisteix més amb MusicBrainz (29/12/2026)
     try:
         abans = el_disc()
         passos(('Pendents', lambda: repara_pendents(id_)), ('Pendents', lambda: repara_artista_any(id_)),

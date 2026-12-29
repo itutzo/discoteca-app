@@ -864,18 +864,32 @@ def mb_pausa():
     return max(0.0, 20 - (time.time() - _mb_caigut[0]), comu.mb_caigut())
 
 
+# 29/12/2026 (mesurat al PC: MusicBrainz diu 503 al 80 % de les consultes, saturació seva; una sola prova deixava
+# gairebé tots els discos sense MusicBrainz): cada consulta s'insisteix unes quantes vegades, a poc a poc (mai més
+# d'una per segon), abans de donar-la per perduda i fer la pausa. «Completa aquest disc» (MB_FORCA) insisteix més i
+# no fa cas de la pausa compartida: l'has demanat tu i val la pena esperar uns segons.
+MB_INSISTEIX = 3
+MB_FORCA = False
+
+
 def _mb(path, **q):
-    if mb_pausa() > 0:
+    if mb_pausa() > 0 and not MB_FORCA:
         raise MBEnPausa()
-    try:
-        r = _mb_ara(path, **q)
-        comu.mb_be()
-        return r
-    except ErrorHTTP as e:
-        if e.code == 503:
+    intents = 8 if MB_FORCA else MB_INSISTEIX
+    for i in range(intents):
+        try:
+            r = _mb_ara(path, **dict(q))
+            comu.mb_be()
+            return r
+        except ErrorHTTP as e:
+            if e.code != 503:
+                raise
+            if i < intents - 1:
+                time.sleep(min(2 + i, 4))
+                continue
             _mb_caigut[0] = time.time()
             comu.mb_caigut(marca=True)
-        raise
+            raise
 
 
 def _mb_ara(path, **q):
